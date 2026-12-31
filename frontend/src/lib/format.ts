@@ -11,6 +11,11 @@ export function num(v: N, digits = 2): string {
   return absent(v) ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: digits });
 }
 
+/** Whole rupees: "₹12,34,567". */
+export function rupees(v: N): string {
+  return absent(v) ? "—" : `${v <= -0.5 ? "−" : ""}₹${num(Math.abs(v), 0)}`;
+}
+
 /** An amount already in crore: "₹1,234 cr", with decimals only while it is small. */
 export function crore(v: N): string {
   return absent(v) ? "—" : `${v < 0 ? "−" : ""}₹${num(Math.abs(v), Math.abs(v) < 10 ? 2 : 0)} cr`;

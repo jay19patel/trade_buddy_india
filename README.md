@@ -28,6 +28,7 @@ keeps it current while the worker runs.
 
 | Page | What it answers |
 |---|---|
+| Portfolio | How much is available for ETFs, long term, short term, swing, intraday and options, and what needs doing today, this week, this month |
 | Market | How did the market close? Indices, breadth, sectors, FII and DII flows, large deals |
 | Stocks | What is worth looking at? Four screens: intraday, swing, short term, long term; and every stock |
 | ETFs | Which ETF follows what, which is the most traded, and how each has done |
@@ -37,6 +38,9 @@ keeps it current while the worker runs.
 
 **The screens are where to look, not what to buy.** None has been backtested. The only fundamental in the
 data is the P/E, so the long-term screen says nothing about debt, growth or cash flow.
+
+**The portfolio is entered by hand** and priced at the last close: no broker is connected. Its split and risk
+limits are rules of thumb, and all of them can be changed or ignored.
 
 ## The data
 

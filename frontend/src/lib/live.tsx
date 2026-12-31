@@ -22,8 +22,8 @@ const SILENT_MS = 15_000;
 
 // Which cached reads each event makes stale.
 const REFRESH: Record<string, string[]> = {
-  DataReady: ["/research", "/system", "/notifications"],
-  ResearchRebuilt: ["/research", "/system"],
+  DataReady: ["/research", "/holdings", "/system", "/notifications"],
+  ResearchRebuilt: ["/research", "/holdings", "/system"],
   JobFailed: ["/system", "/notifications"],
   SettingsChanged: ["/settings", "/system"],
 };

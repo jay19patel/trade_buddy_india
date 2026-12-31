@@ -33,9 +33,12 @@ Nothing here has been tested on the past, and that decides whether any later sta
 
 ## 4. Portfolio
 
-- My actual holdings, entered or imported, with their profit and risk.
-- Targets across stocks, ETFs, gold and debt; what to buy or sell to get back to them.
-- Limits on one stock, one sector and one kind of bet.
+Done: holdings entered by hand, a share of the money for each of ETFs, long term, short term, swing, intraday and
+options, risk limits per trade, stock and industry, and a list of what needs doing.
+
+- Import from a broker's statement instead of typing.
+- The evening email carries the "what to do" list.
+- Shares and limits set from stage 1's results; today they are rules of thumb.
 
 ## 5. A broker
 

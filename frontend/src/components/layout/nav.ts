@@ -1,4 +1,4 @@
-import { Activity, Bell, CandlestickChart, Coins, LineChart, PieChart, Settings, Sigma, type LucideIcon } from "lucide-react";
+import { Activity, Bell, CandlestickChart, Coins, LineChart, PieChart, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -10,6 +10,10 @@ export interface NavItem {
 
 // The phone's tab bar shows the first four.
 export const NAV: { group: string; items: NavItem[] }[] = [
+  {
+    group: "My money",
+    items: [{ href: "/portfolio", label: "Portfolio", icon: Wallet, tint: "bg-[#5856d6]" }],
+  },
   {
     group: "Research",
     items: [

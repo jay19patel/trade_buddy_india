@@ -210,6 +210,66 @@ export interface Diversification {
   average_volatility: number;
 }
 
+export type BucketName = "etf" | "long_term" | "short_term" | "swing" | "intraday" | "options";
+export type HoldingKind = "share" | "future" | "call" | "put";
+
+export interface Bucket {
+  name: BucketName;
+  label: string;
+  review: string;
+  derivatives: boolean;
+  target: number;
+  actual: number;
+  budget: number;
+  value: number;
+  room: number;
+  pnl: number;
+  positions: number;
+  trade_risk: Num;
+}
+
+export interface Position {
+  id: number;
+  bucket: BucketName;
+  kind: HoldingKind;
+  symbol: string;
+  expiry: string | null;
+  strike: Num;
+  side: "buy" | "sell";
+  qty: number;
+  price: number;
+  day: string;
+  stop: Num;
+  target: Num;
+  exit_price: Num;
+  exit_day: string | null;
+  charges: number;
+  used: number;
+  value: number;
+  last: Num;
+  pnl: Num;
+  pnl_pct: Num;
+  risk: Num;
+}
+
+export type OpenPosition = Position & { industry: string; change_1d: Num };
+
+export interface Portfolio {
+  day: string | null;
+  capital: number;
+  total: number;
+  cash: number;
+  cash_target: number;
+  invested: number;
+  realised: number;
+  unrealised: number;
+  unpriced: number;
+  buckets: Bucket[];
+  positions: OpenPosition[];
+  closed: Position[];
+  todo: { when: "today" | "week" | "month"; tone: "loss" | "warn" | "info"; text: string }[];
+}
+
 export interface AppNotification {
   id: number;
   ts: number;

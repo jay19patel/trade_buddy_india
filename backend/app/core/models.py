@@ -1,5 +1,5 @@
 """Database tables. SQLite through SQLModel. The Celery worker writes market data and research; the
-API writes settings, sessions and read marks."""
+API writes settings, sessions, read marks and holdings."""
 
 from __future__ import annotations
 
@@ -164,6 +164,30 @@ class BoardMeeting(SQLModel, table=True):
     symbol: str = Field(primary_key=True)
     day: date = Field(primary_key=True)
     purpose: str = Field(primary_key=True)
+
+
+# -- the owner's own money ------------------------------------------------------------------------
+
+
+class Holding(SQLModel, table=True):
+    """One position, entered by hand. Kept as it was dealt: a later split is applied when read."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    bucket: str = Field(index=True)
+    kind: str  # share | future | call | put
+    symbol: str
+    expiry: date | None = None
+    strike: float | None = None
+    side: str  # buy | sell
+    qty: float  # shares, or lots times the lot size
+    price: float
+    day: date
+    stop: float | None = None
+    target: float | None = None
+    margin: float | None = None  # money the broker holds, when it is not qty times price
+    exit_price: float | None = None
+    exit_day: date | None = None
+    charges: float = 0
 
 
 # -- what the research made of it -----------------------------------------------------------------

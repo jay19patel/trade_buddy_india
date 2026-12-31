@@ -194,6 +194,14 @@ def _contracts(day: date) -> dict[str, tuple[float, int, list[datasets.Contract]
     return datasets.contracts(read_raw("fno", day, "zip"), day)
 
 
+def contract(symbol: str, kind: str, expiry: date | None, strike: float | None) -> float | None:
+    """One contract's last close; None once it has expired or was never listed."""
+    with session() as s:
+        day = s.exec(select(func.max(FnoDay.day))).one()
+    book = _contracts(day).get(symbol) if day else None
+    return next((c.close for c in book[2] if c.kind == kind and c.expiry == expiry and (kind == "future" or c.strike == strike)), None) if book else None
+
+
 def option_chain(symbol: str, expiry: date | None) -> dict[str, Any]:
     with session() as s:
         day = s.exec(select(func.max(FnoDay.day))).one()

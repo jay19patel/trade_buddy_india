@@ -19,6 +19,7 @@ export function Rolling({ text }: { text: string | number }) {
   const value = Number(digits.replace(/,/g, "")) * (sign === "-" || sign === "−" ? -1 : 1);
   return (
     <NumberFlow
+      locales="en-IN"
       value={value}
       prefix={prefix || undefined}
       suffix={suffix || undefined}
