@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Plus, SlidersHorizontal } from "lucide-react";
+import { IndianRupee, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
-import { CloseDialog, contractName, LevelsDialog, PlanDialog, TradeDialog } from "@/components/portfolio/dialogs";
+import { CloseDialog, contractName, LevelsDialog, MoneyDialog, SplitDialog, TradeDialog } from "@/components/portfolio/dialogs";
 import { Change } from "@/components/shared/change";
 import { PageHeader } from "@/components/shared/page";
 import { Stat } from "@/components/shared/stat";
@@ -13,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api } from "@/lib/api";
 import { day, num, pct, pnlClass, price, rupees } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { Bucket, BucketName, OpenPosition, Portfolio } from "@/lib/types";
@@ -31,7 +33,7 @@ const ROUTINE = [
   { when: "Every quarter", what: "Long-term companies: read the results, and ask whether you would still buy.", time: "1–2 h" },
 ];
 
-type Open = { what: "plan" } | { what: "trade"; bucket: BucketName } | { what: "close" | "levels"; position: OpenPosition } | null;
+type Open = { what: "money" | "split" } | { what: "trade"; bucket: BucketName } | { what: "close" | "levels"; position: OpenPosition } | null;
 
 function Money({ value }: { value: number | null }) {
   return <span className={cn("num font-medium", pnlClass(value))}>{value !== null && value > 0 ? "+" : ""}{rupees(value)}</span>;
@@ -47,14 +49,15 @@ function BucketCard({ b, onAdd }: { b: Bucket; onAdd: () => void }) {
       </div>
       <div>
         <div className="num text-[24px] font-bold leading-tight tracking-[-0.02em]">{rupees(b.room)}</div>
-        <div className="text-[12px] text-muted-foreground">available of {rupees(b.budget)}</div>
+        <div className="text-[12px] text-muted-foreground">available now</div>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-secondary" role="img" aria-label={`${rupees(b.value)} of ${rupees(b.budget)} used`}>
         <div className={cn("h-full rounded-full", over ? "bg-warn" : "bg-primary")} style={{ width: `${b.budget ? Math.min(100, (100 * b.value) / b.budget) : b.value ? 100 : 0}%` }} />
       </div>
-      <div className="flex justify-between gap-2 text-[12.5px] text-muted-foreground">
-        <span>{rupees(b.value)} in {b.positions}</span>
-        <span>P&amp;L <Money value={b.pnl} /></span>
+      <div className="grid grid-cols-3 gap-2 text-[12px] text-muted-foreground">
+        <div><div className="num text-[13.5px] font-medium text-foreground">{rupees(b.deposited)}</div>added</div>
+        <div><div className="num text-[13.5px] font-medium text-foreground">{rupees(b.value)}</div>in {b.positions} trade{b.positions === 1 ? "" : "s"}</div>
+        <div><div className="text-[13.5px]"><Money value={b.pnl} /></div>profit</div>
       </div>
       <div className="text-[12px] leading-snug text-muted-foreground">
         Look: {b.review}.{b.trade_risk !== null && ` Risk at most ${rupees(b.trade_risk)} a trade.`}
@@ -67,18 +70,62 @@ function BucketCard({ b, onAdd }: { b: Bucket; onAdd: () => void }) {
   );
 }
 
-function Body({ data, open }: { data: Portfolio; open: (o: Open) => void }) {
+/** Every deposit and what each bucket got of it. */
+function Deposits({ data, onSaved }: { data: Portfolio; onSaved: (p: Portfolio) => void }) {
+  const remove = async (d: Portfolio["deposits"][number]) => {
+    if (!window.confirm(`Delete the entry of ${rupees(d.amount)} on ${day(d.day)}?`)) return;
+    try {
+      onSaved(await api<Portfolio>(`/holdings/deposits/${d.id}`, "DELETE"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const cash = (amount: number, parts: number[]) => amount - parts.reduce((a, v) => a + v, 0);
+  return (
+    <Card>
+      <CardHeader><CardTitle>Money added</CardTitle><span className="text-xs text-muted-foreground">and where each amount went</span></CardHeader>
+      <CardContent className="p-0">
+        <Table>
+          <TableHeader><TableRow><TableHead>Date</TableHead>{["Amount", ...data.buckets.map((b) => b.label), "Cash"].map((h) => <TableHead key={h} className="text-right">{h}</TableHead>)}<TableHead /></TableRow></TableHeader>
+          <TableBody>
+            {data.deposits.map((d) => {
+              const parts = data.buckets.map((b) => d.split[b.name] ?? 0);
+              return (
+                <TableRow key={d.id}>
+                  <TableCell>{day(d.day)}{d.amount < 0 && <Badge variant="warn" className="ml-1.5">taken out</Badge>}</TableCell>
+                  <TableCell className="num text-right font-medium">{rupees(d.amount)}</TableCell>
+                  {parts.map((v, i) => <TableCell key={data.buckets[i].name} className="num text-right text-muted-foreground">{rupees(v)}</TableCell>)}
+                  <TableCell className="num text-right text-muted-foreground">{rupees(cash(d.amount, parts))}</TableCell>
+                  <TableCell className="text-right"><Button size="icon-sm" variant="ghost" aria-label={`Delete the entry of ${rupees(d.amount)}`} onClick={() => remove(d)}><Trash2 /></Button></TableCell>
+                </TableRow>
+              );
+            })}
+            <TableRow className="font-semibold">
+              <TableCell>Total</TableCell>
+              <TableCell className="num text-right">{rupees(data.deposited)}</TableCell>
+              {data.buckets.map((b) => <TableCell key={b.name} className="num text-right">{rupees(b.deposited)}</TableCell>)}
+              <TableCell className="num text-right">{rupees(cash(data.deposited, data.buckets.map((b) => b.deposited)))}</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Body({ data, open, onSaved }: { data: Portfolio; open: (o: Open) => void; onSaved: (p: Portfolio) => void }) {
   const label = Object.fromEntries(data.buckets.map((b) => [b.name, b.label]));
   const result = data.realised + data.unrealised;
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="All your money" value={rupees(data.total)} hint={data.unpriced ? `${data.unpriced} not priced until tonight` : `at the close of ${day(data.day)}`} />
+        <Stat label="All your money" value={rupees(data.total)} hint={`${rupees(data.deposited)} added${data.unpriced ? `; ${data.unpriced} not priced until tonight` : ""}`} />
         <Stat label="Available balance" value={rupees(data.cash)} hint={`${pct((100 * data.cash) / data.total)}; keep at least ${num(data.cash_target)}%`} valueClass={data.cash < 0 ? "text-loss" : undefined} />
         <Stat label="In the market" value={rupees(data.invested)} hint={`${data.positions.length} position${data.positions.length === 1 ? "" : "s"}, at cost`} />
         <Stat label="Profit and loss" value={rupees(result)} hint={`${rupees(data.realised)} booked, ${rupees(data.unrealised)} open; before tax`} valueClass={pnlClass(result)} />
       </div>
-      {data.cash < 0 && <Notice tone="loss">You hold more than the money you entered. Raise the amount in “Money and split”, or check the trades.</Notice>}
+      {data.cash < 0 && <Notice tone="loss">You hold more than the money you entered. Add the missing money, or check the trades.</Notice>}
 
       <Card>
         <CardHeader><CardTitle>What to do</CardTitle><span className="text-xs text-muted-foreground">from the close of {day(data.day)}</span></CardHeader>
@@ -99,6 +146,8 @@ function Body({ data, open }: { data: Portfolio; open: (o: Open) => void }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {data.buckets.map((b) => <BucketCard key={b.name} b={b} onAdd={() => open({ what: "trade", bucket: b.name })} />)}
       </div>
+
+      <Deposits data={data} onSaved={onSaved} />
 
       <Card>
         <CardHeader><CardTitle>Holdings</CardTitle></CardHeader>
@@ -175,19 +224,20 @@ export default function PortfolioPage() {
   return (
     <>
       <PageHeader title="Portfolio" description="Your balance, how it is split between ETFs, stocks, intraday and options, and what needs doing."
-        actions={data && data.total > 0 && (
+        actions={data && data.deposits.length > 0 && (
           <>
-            <Button variant="outline" onClick={() => setOpen({ what: "plan" })}><SlidersHorizontal /> Money and split</Button>
+            <Button variant="outline" onClick={() => setOpen({ what: "split" })}><SlidersHorizontal /> Split</Button>
+            <Button variant="outline" onClick={() => setOpen({ what: "money" })}><IndianRupee /> Add money</Button>
             <Button onClick={() => setOpen({ what: "trade", bucket: "etf" })}><Plus /> Add a trade</Button>
           </>
         )} />
       <LoadError error={error} />
       {isLoading && <Loading rows={6} />}
-      {data && (data.total > 0 ? <Body data={data} open={setOpen} /> : (
+      {data && (data.deposits.length > 0 ? <Body data={data} open={setOpen} onSaved={saved} /> : (
         <Card>
-          <Empty title="How much money is this for?">
-            Enter what you have set aside for the market. It is then split between ETFs, long term, short term, swing, intraday and options, and you can change the split.
-            <div className="mt-4"><Button onClick={() => setOpen({ what: "plan" })}>Enter the amount</Button></div>
+          <Empty title="Add your first money">
+            Each amount you add is split between ETFs, long term, short term, swing, intraday and options by itself. You can add more any time and change the split.
+            <div className="mt-4"><Button onClick={() => setOpen({ what: "money" })}>Add money</Button></div>
           </Empty>
         </Card>
       ))}
@@ -204,7 +254,8 @@ export default function PortfolioPage() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">You enter the trades: no broker is connected. Prices are NSE&apos;s last close, not live. The split and the limits are rules of thumb, not advice, and the screens are not backtested.</p>
-      {data && open?.what === "plan" && <PlanDialog data={data} onClose={close} onSaved={saved} />}
+      {data && open?.what === "money" && <MoneyDialog data={data} onClose={close} onSaved={saved} />}
+      {data && open?.what === "split" && <SplitDialog data={data} onClose={close} onSaved={saved} />}
       {data && open?.what === "trade" && <TradeDialog data={data} start={open.bucket} onClose={close} onSaved={saved} />}
       {open?.what === "close" && <CloseDialog position={open.position} onClose={close} onSaved={saved} />}
       {open?.what === "levels" && <LevelsDialog position={open.position} onClose={close} onSaved={saved} />}

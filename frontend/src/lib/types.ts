@@ -220,6 +220,7 @@ export interface Bucket {
   derivatives: boolean;
   target: number;
   actual: number;
+  deposited: number;
   budget: number;
   value: number;
   room: number;
@@ -256,7 +257,8 @@ export type OpenPosition = Position & { industry: string; change_1d: Num };
 
 export interface Portfolio {
   day: string | null;
-  capital: number;
+  deposited: number;
+  deposits: { id: number; day: string; amount: number; split: Partial<Record<BucketName, number>> }[];
   total: number;
   cash: number;
   cash_target: number;

@@ -169,6 +169,15 @@ class BoardMeeting(SQLModel, table=True):
 # -- the owner's own money ------------------------------------------------------------------------
 
 
+class Deposit(SQLModel, table=True):
+    """Money put in, or taken out when negative, and what each bucket got of it. The rest is cash."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    day: date
+    amount: float
+    split: Any = Field(sa_column=Column(JSON))  # bucket -> rupees
+
+
 class Holding(SQLModel, table=True):
     """One position, entered by hand. Kept as it was dealt: a later split is applied when read."""
 

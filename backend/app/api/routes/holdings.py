@@ -15,8 +15,13 @@ router = APIRouter(prefix="/holdings", tags=["holdings"])
 
 
 class Plan(BaseModel):
-    capital: float = Field(ge=0, le=1e12)
     shares: dict[str, float]
+    past: bool = False  # split the deposits already made this way too
+
+
+class Money(BaseModel):
+    amount: float = Field(ge=-1e12, le=1e12)  # negative: taken out
+    day: date
 
 
 class New(BaseModel):
@@ -55,7 +60,19 @@ def overview() -> dict[str, Any]:
 
 @router.patch("")
 def save_plan(body: Plan) -> dict[str, Any]:
-    holdings.save_plan(body.capital, body.shares)
+    holdings.save_shares(body.shares, body.past)
+    return holdings.overview()
+
+
+@router.post("/deposits")
+def deposit(body: Money) -> dict[str, Any]:
+    holdings.deposit(body.amount, body.day)
+    return holdings.overview()
+
+
+@router.delete("/deposits/{id}")
+def remove_deposit(id: int) -> dict[str, Any]:
+    holdings.remove_deposit(id)
     return holdings.overview()
 
 

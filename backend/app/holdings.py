@@ -13,8 +13,8 @@ from typing import Any
 
 from sqlmodel import col, select
 
-from app.core.db import kv_get, kv_set, session
-from app.core.models import EquityDay, FnoDay, Holding, Metric, Security
+from app.core.db import kv_get, session
+from app.core.models import KV, Deposit, EquityDay, FnoDay, Holding, Metric, Security
 from app.errors import NotFound, Refused
 from app.nse.sync import last_trading_day, today
 from app.research import prices, views
@@ -43,17 +43,62 @@ ONE_STOCK, ONE_INDUSTRY = 6.0, 15.0  # % of all the money
 EXPIRY_NEAR = 2  # days
 
 
-def plan() -> dict[str, Any]:
+def shares_now() -> dict[str, float]:
+    stored = (kv_get("portfolio") or {}).get("shares", {})
+    return {k: stored.get(k, b.share) for k, b in BUCKETS.items()}
+
+
+def _split(amount: float, shares: dict[str, float]) -> dict[str, float]:
+    return {k: round(amount * v / 100, 2) for k, v in shares.items()}
+
+
+def carry_over() -> None:
+    """The portfolio began as one amount beside the shares: it becomes the first deposit. Run at start."""
     stored = kv_get("portfolio") or {}
-    return {"capital": stored.get("capital", 0.0), "shares": {k: stored.get("shares", {}).get(k, b.share) for k, b in BUCKETS.items()}}
+    if "capital" not in stored:
+        return
+    amount, shares = stored.pop("capital"), shares_now()
+    with session() as s:
+        if amount:
+            s.add(Deposit(day=today(), amount=amount, split=_split(amount, shares)))
+        s.merge(KV(key="portfolio", value=stored))
+        s.commit()
 
 
-def save_plan(capital: float, shares: dict[str, float]) -> None:
+def deposit(amount: float, day: date) -> None:
+    if day > today():
+        raise Refused("a deposit cannot be in the future")
+    if not amount:
+        raise Refused("enter an amount")
+    if amount < 0 and -amount > (free := overview()["cash"]) + 0.005:
+        raise Refused(f"only ₹{max(0, free):,.0f} is free to take out: the rest is in the market")
+    with session() as s:
+        s.add(Deposit(day=day, amount=amount, split=_split(amount, shares_now())))
+        s.commit()
+
+
+def remove_deposit(id: int) -> None:
+    with session() as s:
+        d = s.get(Deposit, id)
+        if d is None:
+            raise NotFound("no such deposit")
+        s.delete(d)
+        s.commit()
+
+
+def save_shares(shares: dict[str, float], past: bool) -> None:
+    """The split of every deposit from now on, and with `past` of those already made too."""
     if set(shares) != set(BUCKETS) or any(v < 0 for v in shares.values()):
         raise Refused("every bucket needs a share of 0% or more")
     if sum(shares.values()) > 100:
         raise Refused(f"the shares add up to {sum(shares.values()):g}%: 100% is all there is")
-    kv_set("portfolio", {"capital": capital, "shares": shares})
+    with session() as s:
+        s.merge(KV(key="portfolio", value={"shares": shares}))
+        if past:
+            for d in s.exec(select(Deposit)).all():
+                d.split = _split(d.amount, shares)
+                s.add(d)
+        s.commit()
 
 
 # -- entering and closing -------------------------------------------------------------------------------
@@ -271,8 +316,9 @@ def _todo(rows: list[dict[str, Any]], marks: dict[int, Mark], buckets: list[dict
 
 
 def overview() -> dict[str, Any]:
-    p = plan()
+    shares = shares_now()
     with session() as s:
+        deposits = s.exec(select(Deposit).order_by(col(Deposit.day).desc(), col(Deposit.id).desc())).all()
         every = list(s.exec(select(Holding).order_by(col(Holding.day).desc(), col(Holding.id).desc())).all())
         about = {x.symbol: x for x in s.exec(select(Security).where(col(Security.symbol).in_({h.symbol for h in every}))).all()}
         moves = dict(s.exec(select(Metric.symbol, Metric.change_1d).where(col(Metric.symbol).in_({h.symbol for h in every}))).all())
@@ -289,24 +335,27 @@ def overview() -> dict[str, Any]:
     realised = sum(c["pnl"] for c in closed)
     unrealised = sum(r["pnl"] or 0 for r in rows)
     invested = sum(r["used"] for r in rows)
-    total = p["capital"] + realised + unrealised
-    cash = p["capital"] + realised - invested
+    put_in = sum(d.amount for d in deposits)
+    total = put_in + realised + unrealised
+    cash = put_in + realised - invested
     buckets = []
     for name, b in BUCKETS.items():
         mine = [r for r in rows if r["bucket"] == name]
-        value, want = sum(r["value"] for r in mine), p["shares"][name]
+        value, given = sum(r["value"] for r in mine), sum(d.split.get(name, 0) for d in deposits)
+        pnl = sum(r["pnl"] or 0 for r in mine) + sum(c["pnl"] for c in closed if c["bucket"] == name)
         buckets.append({
-            "name": name, "label": b.label, "review": b.review, "derivatives": b.derivatives, "target": want, "budget": total * want / 100, "value": value,
+            "name": name, "label": b.label, "review": b.review, "derivatives": b.derivatives, "target": shares[name],
+            # Each bucket lives on what it was given and what it made of it.
+            "deposited": given, "budget": given + pnl, "value": value,
             "actual": 100 * value / total if total > 0 else 0.0,
-            # Never more than the cash there is, whatever the plan allows.
-            "room": max(0.0, min(total * want / 100 - value, cash)),
-            "pnl": sum(r["pnl"] or 0 for r in mine) + sum(c["pnl"] for c in closed if c["bucket"] == name),
+            # Never more than the cash there is: another bucket may have spent past its own.
+            "room": max(0.0, min(given + pnl - value, cash)), "pnl": pnl,
             "positions": len(mine), "trade_risk": total * b.risk / 100 if b.risk is not None and total > 0 else None,
         })
     day = last_trading_day()
     day_loss = sum(c["pnl"] for c in closed if c["exit_day"] == today() and BUCKETS[c["bucket"]].derivatives)
     return {
-        "day": day, "capital": p["capital"], "total": total, "cash": cash, "cash_target": 100 - sum(p["shares"].values()), "invested": invested,
+        "day": day, "deposited": put_in, "deposits": [d.model_dump() for d in deposits], "total": total, "cash": cash, "cash_target": 100 - sum(shares.values()), "invested": invested,
         "realised": realised, "unrealised": unrealised, "unpriced": sum(r["last"] is None for r in rows),
         "buckets": buckets, "positions": rows, "closed": closed[:50],
         "todo": _todo(rows, marks, buckets, total, day_loss) if total > 0 else [],

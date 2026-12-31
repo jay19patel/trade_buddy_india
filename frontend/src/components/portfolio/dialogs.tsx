@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { maxUnits } from "@/components/portfolio/size";
 import { LoadError, Notice } from "@/components/shared/states";
 import { api } from "@/lib/api";
@@ -95,22 +96,56 @@ function Pick<T extends string>({ id, label, value, onChange, options }: { id: s
   );
 }
 
-export function PlanDialog({ data, onClose, onSaved }: Props) {
-  const [capital, setCapital] = useState(data.capital ? String(data.capital) : "");
-  const [shares, setShares] = useState<Record<string, string>>(Object.fromEntries(data.buckets.map((b) => [b.name, String(b.target)])));
-  const sum = Object.values(shares).reduce((a, v) => a + Number(v), 0);
-  const total = Number(capital) + data.realised + data.unrealised;
+/** Rupees per bucket for one amount, and what is left as cash. */
+function Split({ data, amount, shares }: { data: Portfolio; amount: number; shares: (name: BucketName) => number }) {
+  const rest = 100 - data.buckets.reduce((a, b) => a + shares(b.name), 0);
   return (
-    <Shell title="Money and split" description="The money you have set aside for the market, and how much of it each kind of holding may take." submit="Save" onClose={onClose}
-      disabled={sum > 100 || !(Number(capital) > 0)}
-      send={async () => onSaved(await api<Portfolio>("/holdings", "PATCH", { capital: Number(capital), shares: Object.fromEntries(Object.entries(shares).map(([k, v]) => [k, Number(v)])) }))}>
-      <Box id="capital" label="Money put in so far (₹)" value={capital} onChange={setCapital} required hint="Everything you have added, less what you took out. Raise it when you add more. Profit is counted by itself." />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {data.buckets.map((b) => (
-          <Box key={b.name} id={`share-${b.name}`} label={`${b.label} %`} value={shares[b.name]} onChange={(v) => setShares({ ...shares, [b.name]: v })} hint={rupees((total * Number(shares[b.name])) / 100)} />
-        ))}
+    <div className="grid grid-cols-2 gap-x-6 rounded-xl bg-secondary px-3.5 py-2 text-[13px] sm:grid-cols-3">
+      {[...data.buckets.map((b) => [b.label, shares(b.name)] as const), ["Cash", rest] as const].map(([label, share]) => (
+        <div key={label} className="flex justify-between gap-2 py-1"><span className="text-muted-foreground">{label}</span><span className="num font-medium">{rupees((amount * share) / 100)}</span></div>
+      ))}
+    </div>
+  );
+}
+
+export function MoneyDialog({ data, onClose, onSaved }: Props) {
+  const [way, setWay] = useState<"in" | "out">("in");
+  const [amount, setAmount] = useState("");
+  const [when, setWhen] = useState(today());
+  return (
+    <Shell title={way === "in" ? "Add money" : "Take money out"} description="It is split by your percentages by itself. Add as often as you like, any amount." submit={way === "in" ? "Add" : "Take out"} onClose={onClose}
+      disabled={!(Number(amount) > 0)}
+      send={async () => {
+        onSaved(await api<Portfolio>("/holdings/deposits", "POST", { amount: (way === "in" ? 1 : -1) * Number(amount), day: when }));
+        toast.success(`${rupees(Number(amount))} ${way === "in" ? "added" : "taken out"}`);
+      }}>
+      <div className="grid grid-cols-2 gap-3">
+        <Pick id="way" label="What" value={way} onChange={setWay} options={[["in", "Add money"], ["out", "Take money out"]]} />
+        <Box id="deposit-day" type="date" label="Date" value={when} onChange={setWhen} max={today()} required />
       </div>
-      <Notice tone={sum > 100 ? "loss" : "info"}>{sum > 100 ? `These add up to ${num(sum)}%. Take ${num(sum - 100)}% off.` : `${num(100 - sum)}% stays in cash: ${rupees((total * (100 - sum)) / 100)}.`}</Notice>
+      <Box id="amount" label="Amount (₹)" value={amount} onChange={setAmount} required hint={way === "out" ? `${rupees(Math.max(0, data.cash))} is free to take out` : undefined} />
+      {Number(amount) > 0 && <Split data={data} amount={Number(amount)} shares={(n) => data.buckets.find((b) => b.name === n)!.target} />}
+    </Shell>
+  );
+}
+
+export function SplitDialog({ data, onClose, onSaved }: Props) {
+  const [shares, setShares] = useState<Record<string, string>>(Object.fromEntries(data.buckets.map((b) => [b.name, String(b.target)])));
+  const [past, setPast] = useState(false);
+  const sum = Object.values(shares).reduce((a, v) => a + Number(v), 0);
+  return (
+    <Shell title="Change the split" description="How much of each deposit every kind of holding gets." submit="Save" onClose={onClose} disabled={sum > 100}
+      send={async () => onSaved(await api<Portfolio>("/holdings", "PATCH", { past, shares: Object.fromEntries(Object.entries(shares).map(([k, v]) => [k, Number(v)])) }))}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {data.buckets.map((b) => <Box key={b.name} id={`share-${b.name}`} label={`${b.label} %`} value={shares[b.name]} onChange={(v) => setShares({ ...shares, [b.name]: v })} />)}
+      </div>
+      <Notice tone={sum > 100 ? "loss" : "info"}>{sum > 100 ? `These add up to ${num(sum)}%. Take ${num(sum - 100)}% off.` : `${num(100 - sum)}% stays in cash.`}</Notice>
+      {data.deposits.length > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="past" className="leading-snug">Split the {rupees(data.deposited)} already added this way too</Label>
+          <Switch id="past" checked={past} onCheckedChange={setPast} />
+        </div>
+      )}
     </Shell>
   );
 }

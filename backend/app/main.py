@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import holdings as holdings_book
 from app.api.routes import auth, holdings, notifications, research, settings, system, ws
 from app.config import Config, get_config
 from app.core import logstore, security
@@ -49,6 +50,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         init_db(cfg.db_path)
+        holdings_book.carry_over()
         captured = logstore.install()  # from here on, every warning and error is kept, counted, on the System page
         app.state.started_at = time.time()
         app.state.hub = EventHub()

@@ -33,7 +33,7 @@ Nothing here has been tested on the past, and that decides whether any later sta
 
 ## 4. Portfolio
 
-Done: holdings entered by hand, a share of the money for each of ETFs, long term, short term, swing, intraday and
+Done: deposits and holdings entered by hand, a share of every deposit for each of ETFs, long term, short term, swing, intraday and
 options, risk limits per trade, stock and industry, and a list of what needs doing.
 
 - Import from a broker's statement instead of typing.

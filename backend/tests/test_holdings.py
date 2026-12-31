@@ -3,10 +3,11 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
+from sqlmodel import select
 
 from app import holdings
-from app.core.db import session
-from app.core.models import CorporateAction, EquityDay, Fetch, FnoDay, Holding, Security
+from app.core.db import kv_get, kv_set, session
+from app.core.models import CorporateAction, Deposit, EquityDay, Fetch, FnoDay, Holding, Security
 from app.errors import NotFound, Refused
 from app.research import views
 
@@ -26,7 +27,7 @@ def market(monkeypatch: pytest.MonkeyPatch) -> None:
                 s.add(EquityDay(symbol=symbol, day=day, series="EQ", prev_close=close - 10, open=close, high=close + 1, low=close - 1, close=close, volume=1, turnover_cr=1))
         s.commit()
     monkeypatch.setattr(views, "contract", lambda *_: 150.0)
-    holdings.save_plan(100_000, SHARES)
+    holdings.deposit(100_000, TODAY)
 
 
 def buy(bucket: str = "swing", symbol: str = "TCS", **kw: object) -> None:
@@ -46,7 +47,7 @@ def test_the_money_adds_up() -> None:
     o = holdings.overview()
     assert (o["invested"], o["unrealised"], o["cash"], o["total"]) == (5_000, 1_000, 95_000, 101_000)
     swing = next(b for b in o["buckets"] if b["name"] == "swing")
-    assert swing["value"] == 6_000 and swing["room"] == pytest.approx(10_100 - 6_000) and swing["trade_risk"] == pytest.approx(505)
+    assert swing["value"] == 6_000 and swing["budget"] == 11_000 and swing["room"] == 5_000 and swing["trade_risk"] == pytest.approx(505)
     holdings.close(o["positions"][0]["id"], 120, TODAY, 50, qty=20)
     o = holdings.overview()
     assert o["realised"] == 350 and o["positions"][0]["qty"] == 30 and o["total"] == 100_950 and o["cash"] == 100_350 - 3_000
@@ -118,4 +119,39 @@ def test_a_trade_that_cannot_be_is_refused(trade: dict[str, object], why: str) -
 
 def test_a_plan_over_100_percent_is_refused() -> None:
     with pytest.raises(Refused, match="add up to"):
-        holdings.save_plan(1, SHARES | {"etf": 60})
+        holdings.save_shares(SHARES | {"etf": 60}, past=False)
+
+
+def given() -> dict[str, float]:
+    return {b["name"]: b["deposited"] for b in holdings.overview()["buckets"]}
+
+
+def test_each_deposit_is_split_by_the_shares_of_its_day() -> None:
+    holdings.save_shares(SHARES | {"etf": 25, "swing": 30}, past=False)
+    holdings.deposit(10_000, TODAY)
+    o = holdings.overview()
+    assert o["deposited"] == 110_000 and [d["amount"] for d in o["deposits"]] == [10_000, 100_000]
+    assert given()["etf"] == 45_000 + 2_500 and given()["swing"] == 10_000 + 3_000
+    holdings.save_shares(SHARES, past=True)
+    assert given()["etf"] == 49_500 and given()["swing"] == 11_000
+    holdings.remove_deposit(o["deposits"][0]["id"])
+    assert holdings.overview()["deposited"] == 100_000
+
+
+def test_only_free_money_can_be_taken_out() -> None:
+    buy(qty=600)
+    with pytest.raises(Refused, match="only ₹40,000 is free"):
+        holdings.deposit(-50_000, TODAY)
+    holdings.deposit(-10_000, TODAY)
+    assert holdings.overview()["cash"] == 30_000 and given()["etf"] == 40_500
+
+
+def test_the_single_amount_of_before_becomes_the_first_deposit_once() -> None:
+    with session() as s:
+        s.delete(s.exec(select(Deposit)).one())
+        s.commit()
+    kv_set("portfolio", {"capital": 10_000.0, "shares": SHARES | {"etf": 40}})
+    holdings.carry_over()
+    holdings.carry_over()
+    o = holdings.overview()
+    assert o["deposited"] == 10_000 and len(o["deposits"]) == 1 and given()["etf"] == 4_000 and "capital" not in kv_get("portfolio")
