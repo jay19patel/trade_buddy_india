@@ -167,8 +167,9 @@ def test_a_job_is_not_queued_for_a_worker_that_is_not_there(client: TestClient) 
 
 def test_the_research_pages_answer_before_any_data_and_name_what_is_missing(client: TestClient) -> None:
     login(client)
-    for path in ("market", "tape", "screens", "stocks", "etfs", "fno"):
+    for path in ("market", "sectors", "strategies", "tape", "screens", "stocks", "heatmap", "etfs", "fno"):
         assert client.get(f"/api/research/{path}").status_code == 200, path
     assert client.get("/api/research/securities/M%26M").status_code == 404
     assert client.get("/api/research/fno/NIFTY").status_code == 404
+    assert client.get("/api/research/sectors/Nifty%20Oil%20%26%20Gas").status_code == 404
     assert client.post("/api/research/portfolio", json={"symbols": ["ONE"]}).status_code == 422

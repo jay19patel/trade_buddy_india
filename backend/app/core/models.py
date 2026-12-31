@@ -97,6 +97,40 @@ class IndexDay(SQLModel, table=True):
     div_yield: float | None = None
 
 
+class IndexMember(SQLModel, table=True):
+    """The stocks in each sector and strategy index now; NSE publishes no past lists."""
+
+    index_name: str = Field(primary_key=True)
+    symbol: str = Field(primary_key=True, index=True)
+
+
+class PreOpen(SQLModel, table=True):
+    """What the 09:00 auction matched, before the market opened."""
+
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True, index=True)
+    price: float
+    change_pct: float  # against the previous close
+    qty: int
+    turnover_cr: float
+
+
+class EtfNav(SQLModel, table=True):
+    """What one unit of an ETF was worth, by its fund house. Published a day late."""
+
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True, index=True)
+    nav: float
+
+
+class ShortSale(SQLModel, table=True):
+    """Shares sold short, as brokers reported them. Published a day late."""
+
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)
+    qty: int
+
+
 class FnoDay(SQLModel, table=True):
     """One underlying's futures and options on one day; the full contract list stays in the raw file."""
 

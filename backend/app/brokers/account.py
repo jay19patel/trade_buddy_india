@@ -21,7 +21,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlmodel import col, delete, func, or_, select
 
 from app import holdings, settings
-from app.brokers import fyers
+from app.brokers import demo, fyers
 from app.brokers.fyers import IST, Fyers, NotConnected, RateLimited, contract, day_of
 from app.brokers.trips import Fill, Trip, match
 from app.core.db import kv_get, kv_set, session
@@ -98,6 +98,7 @@ def connect(address: str) -> None:
     s = settings.load()
     with Fyers(s.fyers_app_id) as client:
         token = client.token(s.fyers_secret, code)
+    demo.clear()
     kv_set("broker:token", {"app_id": s.fyers_app_id, "token": token, "at": time.time()})
     kv_set("broker:pause", None)
 
@@ -253,7 +254,7 @@ def status() -> dict[str, Any]:
     """Never the secret or the token: only whether there is one, and until when."""
     s, login, now = settings.load(), _login(), kv_get("broker:now") or {}
     return {
-        "configured": bool(s.fyers_app_id and s.fyers_secret), "connected": login is not None, "until": _ends(login["at"]) if login else None,
+        "demo": demo.on(), "configured": bool(s.fyers_app_id and s.fyers_secret), "connected": login is not None, "until": _ends(login["at"]) if login else None,
         "at": now.get("at"), "funds": now.get("funds"), "positions": now.get("positions", []), "holdings": now.get("holdings", []),
         "history": min((kv_get("broker:history") or {}).values(), default=None),
     }

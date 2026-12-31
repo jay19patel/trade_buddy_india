@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-worker dev-frontend docker docker-logs docker-down install test lint fmt typecheck check clean
+.PHONY: help demo dev dev-backend dev-worker dev-frontend docker docker-logs docker-down install test lint fmt typecheck check clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -15,6 +15,9 @@ dev-worker:  ## Celery worker with its schedule (restart it after a code change)
 
 dev-frontend:  ## Dashboard only, with hot reload
 	cd frontend && npm run dev
+
+demo:  ## Fill positions, orders and performance with invented trades, until FYERS is connected
+	cd backend && ../.venv/bin/python -m app.brokers.demo
 
 docker:  ## Build and start Redis, the backend and the worker in Docker (detached)
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build

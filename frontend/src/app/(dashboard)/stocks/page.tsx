@@ -5,8 +5,8 @@ import Link from "next/link";
 
 import { NoData } from "@/components/research/no-data";
 import { SortHead, type Sort } from "@/components/research/sort-head";
+import { StocksHeader } from "@/components/research/stocks-header";
 import { Change } from "@/components/shared/change";
-import { PageHeader } from "@/components/shared/page";
 import { Pager } from "@/components/shared/pager";
 import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
@@ -43,7 +43,7 @@ export default function StocksPage() {
 
   return (
     <>
-      <PageHeader title="Stocks" description="Every NSE stock, and four screens by how long you would hold it." />
+      <StocksHeader view="/stocks" description="Every NSE stock, and four screens by how long you would hold it." />
       <div className="flex flex-wrap items-center gap-3">
         <Tabs value={screen} onValueChange={pick} className="max-w-full">
           <TabsList>
@@ -53,9 +53,9 @@ export default function StocksPage() {
         </Tabs>
         <Input aria-label="Search by symbol or name" placeholder="Symbol or name" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="w-52" />
         <Select value={industry} onValueChange={(v) => { setIndustry(v); setPage(1); }}>
-          <SelectTrigger aria-label="Industry" className="w-56"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Sector" className="w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value={ANY}>Every industry</SelectItem>
+            <SelectItem value={ANY}>Every sector</SelectItem>
             {(data?.industries ?? []).map((i) => <SelectItem key={i} value={i}>{i}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -70,7 +70,7 @@ export default function StocksPage() {
       {data && !data.total && screen === "all" && !q && industry === ANY ? <NoData /> : data && (
         <Card className="overflow-hidden">
           <CardContent className="p-0">
-            {!data.rows.length ? <Empty title="Nothing matches">{chosen ? "No stock passes every rule of this screen with these filters today." : "Try another name or industry."}</Empty> : (
+            {!data.rows.length ? <Empty title="Nothing matches">{chosen ? "No stock passes every rule of this screen with these filters today." : "Try another name or sector."}</Empty> : (
               <>
                 <Table>
                   <TableHeader>

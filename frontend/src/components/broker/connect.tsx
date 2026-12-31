@@ -27,8 +27,30 @@ export function useBroker() {
   return useApi<Broker>("/broker", { refreshInterval: REFRESH_MS });
 }
 
+function DemoNotice() {
+  const { mutate } = useSWRConfig();
+  const remove = async () => {
+    try {
+      await api("/broker/demo", "DELETE");
+      await mutate((key) => typeof key === "string" && key.startsWith("/broker"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <Notice tone="warn" className="flex flex-wrap items-center justify-between gap-2">
+      <span><b>Demo data.</b> These positions, orders and trades are made up. The first FYERS login removes them.</span>
+      <span className="flex gap-2">
+        <Button size="xs" variant="outline" onClick={remove}>Remove it</Button>
+        <Button size="xs" asChild><Link href="/settings#fyers">Connect FYERS</Link></Button>
+      </span>
+    </Notice>
+  );
+}
+
 /** What stands between the page and today's figures; nothing when FYERS is connected and answering. */
 export function BrokerNotice({ b }: { b: Broker | undefined }) {
+  if (b?.demo) return <DemoNotice />;
   if (!b || (b.connected && !b.error)) return null;
   if (b.error) return <Notice tone="warn">{b.error}{b.at ? `. Showing what it said ${ago(b.at)}.` : "."}</Notice>;
   return (

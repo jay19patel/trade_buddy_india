@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { Candles } from "@/components/research/candles";
 import { Deals } from "@/components/research/deals";
+import { Range, TONE } from "@/components/research/insights";
 import { Change } from "@/components/shared/change";
 import { PageHeader } from "@/components/shared/page";
 import { KV } from "@/components/shared/stat";
@@ -45,6 +47,31 @@ export default function SecurityPage() {
             <CardContent><Candles bars={data.bars} /></CardContent>
           </Card>
           {m && (
+            <Card>
+              <CardHeader>
+                <CardTitle>What the data says</CardTitle>
+                <span className="text-xs text-muted-foreground">the usual reading, not a forecast; not tested on the past</span>
+              </CardHeader>
+              <CardContent className="grid gap-6 xl:grid-cols-2">
+                <ul className="space-y-3 text-[13px]">
+                  {data.insights.map((i) => (
+                    <li key={i.key} className="flex items-start gap-3"><Badge variant={TONE[i.lean]}>{i.lean}</Badge><div><span className="font-medium">{i.title}.</span> {i.reading}</div></li>
+                  ))}
+                  {data.sectors.map((s) => (
+                    <li key={s.name} className="flex items-start gap-3">
+                      <Badge variant={TONE[s.lean]}>{s.lean}</Badge>
+                      <div><Link href={`/stocks/sectors/${encodeURIComponent(s.name)}`} className="font-medium text-primary hover:underline">{s.name}</Link>{s.phase && `: ${s.phase}`}. {s.reading}</div>
+                    </li>
+                  ))}
+                  {data.strategies.length > 0 && (
+                    <li className="text-muted-foreground">Picked by the rules of {data.strategies.map((n, i) => <span key={n}>{i > 0 && ", "}<Link href={`/stocks/sectors/${encodeURIComponent(n)}`} className="font-medium text-primary hover:underline">{n}</Link></span>)}.</li>
+                  )}
+                </ul>
+                {data.expected_range.length > 0 && <Range title="Usual range, either way" range={data.expected_range} source="its own last 20 sessions" digits={2} />}
+              </CardContent>
+            </Card>
+          )}
+          {m && (
             <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
               <Card><CardHeader><CardTitle>Returns</CardTitle></CardHeader><CardContent className="py-3">
                 <KV label="1 week" value={<Change value={m.ret_1w} />} />
@@ -66,10 +93,12 @@ export default function SecurityPage() {
                 <KV label="Beta to the Nifty 50" value={num(m.beta)} />
                 <KV label="Traded a day" value={crore(m.turnover_cr)} />
                 <KV label="Delivered" value={pct(m.deliv_pct)} />
+                {data.pre_open && <KV label={`Pre-open, ${day(data.pre_open.day, false)}`} value={<Change value={data.pre_open.change_pct} />} />}
+                {data.short_sale && <KV label={`Sold short, ${day(data.short_sale.day, false)}`} value={`${compact(data.short_sale.qty)} shares`} />}
               </CardContent></Card>
               <Card><CardHeader><CardTitle>{f ? "Futures and options" : "Size and value"}</CardTitle></CardHeader><CardContent className="py-3">
                 <KV label="Market cap" value={crore(m.mcap_cr)} />
-                <KV label="P/E, times its industry’s" value={m.pe === null ? "—" : `${num(m.pe, 1)}${m.pe_rel ? ` · ${num(m.pe_rel)}×` : ""}`} />
+                <KV label="P/E, times its sector’s" value={m.pe === null ? "—" : `${num(m.pe, 1)}${m.pe_rel ? ` · ${num(m.pe_rel)}×` : ""}`} />
                 {f && <KV label="Futures open interest" value={compact(f.fut_oi)} />}
                 {f && <KV label="Put/call ratio" value={num(f.pcr)} />}
                 {f && <KV label="ATM implied volatility" value={pct(f.atm_iv)} />}

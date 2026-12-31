@@ -78,3 +78,13 @@ def test_the_schedule_is_indian_time_in_every_thread() -> None:
 
 def test_jobs_run_one_at_a_time_in_the_workers_own_process() -> None:
     assert (worker.celery.conf.worker_pool, worker.celery.conf.worker_concurrency) == ("threads", 1)
+
+
+def test_a_pre_open_file_that_could_not_be_read_fails_the_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker.sync, "fetch", lambda *_: "ok")
+    worker.pre_open()
+    monkeypatch.setattr(worker.sync, "fetch", lambda *_: "error")
+    with pytest.raises(RuntimeError, match="pre_open"):
+        worker.pre_open()
+    with session() as s:
+        assert [e.type for e in s.exec(select(EventLog)).all()] == ["ResearchRebuilt", "JobFailed"]

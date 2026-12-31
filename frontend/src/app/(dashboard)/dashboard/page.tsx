@@ -37,7 +37,7 @@ export default function DashboardPage() {
   const p = portfolio.data, open = b?.positions.filter((x) => x.side !== "closed") ?? [];
   const today = data?.today ?? "", shown = month ?? today.slice(0, 7);
   const ofMonth = rows.filter((t) => t.day.startsWith(shown)), ofDay = rows.filter((t) => t.day === picked);
-  const now = b?.connected && b.at !== null ? sum(b.positions.map((x) => x.pnl)) : null;
+  const now = (b?.connected || b?.demo) && b.at !== null ? sum(b.positions.map((x) => x.pnl)) : null;
   const held = b?.holdings ?? [], made = sum(ofMonth.map((t) => t.pnl));
   const urgent = p?.todo.filter((t) => t.when === "today") ?? [];
 

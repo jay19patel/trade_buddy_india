@@ -8,6 +8,7 @@ Each stage rests on the one before it. Update this file when a stage is done or 
 ## Done: data and research
 
 - NSE's daily files, downloaded on a schedule, checked, stored, adjusted for splits and bonuses.
+- Sectors against the Nifty, with their stocks; pre-open prices, short sales and ETF NAVs, kept from January 2027.
 - Screens by holding period, ETF comparison, F&O analysis, diversification.
 
 ## 1. Know whether the screens work
@@ -56,5 +57,5 @@ trade is analysed by day, hour, strategy, market and stock.
 
 ## Data NSE publishes that is not read yet
 
-Pre-open prices, short selling, derivative volumes by participant, price-band changes, corporate
+Derivative volumes by participant, price-band changes, corporate
 announcements, IPOs, currency and commodity derivatives.

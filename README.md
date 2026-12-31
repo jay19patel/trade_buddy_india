@@ -35,8 +35,9 @@ keeps it current while the worker runs.
 | Orders | Every FYERS order and what became of it |
 | Performance | Where do I make and lose money? By day, weekday, hour, strategy, market, side and stock |
 | Market | How did the market close? Indices, breadth, sectors, FII and DII flows, large deals |
-| Stocks | What is worth looking at? Four screens: intraday, swing, short term, long term; and every stock |
-| ETFs | Which ETF follows what, which is the most traded, and how each has done |
+| Market | How did the market close? Indices, breadth, sectors, FII and DII flows, unusual volume, pre-open gaps, large deals |
+| Stocks | What is worth looking at? Four screens: intraday, swing, short term, long term; and every stock. A heatmap by sector, and which sector and strategy indices lead or lag the Nifty with each stock against its sector |
+| ETFs | Which ETF follows what, which is the most traded, how each has done, and its price over its NAV |
 | Options | Every F&O underlying: open interest, put/call, max pain, implied volatility, and its chain |
 | Diversify | Do my holdings really differ, or are they one bet? |
 | Data & system | What is stored, when each job ran and will run, the event log |
@@ -77,8 +78,8 @@ not read today can be read later without downloading again.
 | Every futures and options contract | yes, from July 2024 |
 | Index and stock derivative positions of FIIs, DIIs, clients and pros | yes |
 | Splits, bonuses, dividends, rights | the past 14 months and what is announced |
-| FII and DII cash flows, bulk and block deals | builds up from the first download |
-| Listings, industries, P/E, market cap, surveillance, F&O ban, board meetings | latest only |
+| FII and DII cash flows, bulk and block deals, short sales, pre-open prices, ETF NAVs | builds up from the first download |
+| Listings, industries, the stocks in each sector and strategy index, P/E, market cap, surveillance, F&O ban, board meetings | latest only |
 
 **Schedule (IST):** 18:45, 20:45, 22:45 and 07:15 every day. A run fetches only what is missing, looking
 back 10 days, so a late file or a machine that was off is caught up. With daily reports on, you get

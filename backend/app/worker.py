@@ -28,10 +28,11 @@ from app.core.db import init_db, kv_get, kv_set, maintain, session
 from app.core.events import publish
 from app.core.models import EventLog, JobRun
 from app.notify import notifier
-from app.nse import sync
+from app.nse import datasets, sync
+from app.nse.client import NseClient
 from app.research import compute, report
 
-RECENT_DAYS = 10  # what a nightly run looks back over: a late file, a missed night, a long weekend
+RECENT_DAYS = 10  # what a nightly run looks back over: a late file, a missed night, a long weekend (further after a longer gap)
 BACKFILL_DAYS = 400  # what the research reads
 EVENT_DAYS = 30
 RUN_DAYS = 90
@@ -59,6 +60,7 @@ class Job:
 JOBS = {
     "nse.daily": Job("Download the day's NSE data and rebuild the research", "18:45, 20:45, 22:45 and 07:15 every day",
                      crontab(minute="45", hour="18,20,22", app=celery)),
+    "nse.pre_open": Job("Download the pre-open auction's prices", "09:12, Monday to Friday", crontab(minute="12", hour="9", day_of_week="mon-fri", app=celery)),
     "nse.backfill": Job(f"Download the last {BACKFILL_DAYS} days", "by hand, once"),
     "research.rebuild": Job("Rebuild the research from the stored data", "after each download"),
     "broker.history": Job("Read past orders, trades and charges from FYERS", "19:30 every day, and after each login",
@@ -140,12 +142,27 @@ def _download(days: int, progress: Callable[[str], None]) -> str:
 
 @celery.task(name="nse.daily")
 def daily() -> None:
-    record("nse.daily", lambda progress: _download(RECENT_DAYS, progress))
+    record("nse.daily", lambda progress: _download(sync.days_to_look_back(RECENT_DAYS, BACKFILL_DAYS), progress))
 
 
 @celery.task(name="nse.backfill")
 def backfill() -> None:
     record("nse.backfill", lambda progress: _download(BACKFILL_DAYS, progress))
+
+
+@celery.task(name="nse.pre_open")
+def pre_open() -> None:
+    def run(_: Any) -> str:
+        client = NseClient()
+        try:
+            status = sync.fetch(client, datasets.PRE_OPEN, sync.today())
+        finally:
+            client.close()
+        if status != "ok":
+            raise RuntimeError("could not read: pre_open")
+        publish("ResearchRebuilt", "The pre-open prices are in")
+        return "pre-open prices are in"
+    record("nse.pre_open", run)
 
 
 @celery.task(name="research.rebuild")

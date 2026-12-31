@@ -9,7 +9,7 @@ from kombu.exceptions import OperationalError
 from pydantic import BaseModel, Field
 
 from app import worker
-from app.brokers import account
+from app.brokers import account, demo
 from app.core.events import publish
 
 router = APIRouter(prefix="/broker", tags=["broker"])
@@ -45,6 +45,12 @@ def connect(body: Address) -> dict[str, Any]:
 @router.delete("/connect")
 def disconnect() -> dict[str, Any]:
     account.disconnect()
+    return overview()
+
+
+@router.delete("/demo")
+def remove_demo() -> dict[str, Any]:
+    demo.clear()
     return overview()
 
 

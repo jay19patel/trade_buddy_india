@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, timedelta
 from functools import lru_cache
 from typing import Any
@@ -16,17 +16,22 @@ from app.core.models import (
     CashFlow,
     CorporateAction,
     Deal,
+    EquityDay,
+    EtfNav,
     Fetch,
     FnoDay,
     IndexDay,
+    IndexMember,
     Metric,
     ParticipantDay,
+    PreOpen,
+    ShortSale,
 )
 from app.errors import NotFound
 from app.nse import datasets
 from app.nse.sync import last_trading_day, read_raw, today
-from app.research import prices
-from app.research.compute import HISTORY_DAYS
+from app.research import insights, prices
+from app.research.compute import BENCHMARK, HISTORY_DAYS, beta
 from app.research.screens import SCREENS
 
 HEADLINE = ["Nifty 50", "Nifty Bank", "Nifty Midcap 150", "Nifty Smallcap 250", "Nifty 500", "India VIX"]
@@ -70,6 +75,75 @@ def _long_shares(rows: Sequence[ParticipantDay]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
+def _insight(key: str, title: str, lean: str, reading: str, record: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"key": key, "title": title, "lean": lean, "reading": reading, "record": record}
+
+
+def _insights(breadth: dict[str, Any], sectors: list[dict[str, Any]], flows: Sequence[CashFlow], held: Sequence[ParticipantDay], nifty: list[IndexDay]) -> list[dict[str, Any]]:
+    out = []
+    if moved := breadth["advances"] + breadth["declines"]:
+        up = 100 * breadth["advances"] / moved
+        out.append(_insight("breadth", "Stocks today", insights.lean(up, 40, 60), f"{up:.0f}% of the stocks that moved went up."))
+    if (above := breadth["above_200d_pct"]) is not None:
+        out.append(_insight("trend", "Long trend", insights.lean(above, 40, 60), f"{above:.0f}% of stocks are above their 200-day average."))
+    if months := [x["ret_1m"] for x in sectors if x["ret_1m"] is not None]:
+        rose = sum(v > 0 for v in months)
+        out.append(_insight("sectors", "Sectors", insights.lean(100 * rose / len(months), 33, 67), f"{rose} of {len(months)} sectors are up over a month."))
+    latest = {f.who: f.net_cr for f in flows if f.day == flows[0].day}
+    if len(latest) == 2:
+        fii, dii = latest["FII"], latest["DII"]
+        lean = insights.BULL if min(fii, dii) > 0 else insights.BEAR if max(fii, dii) < 0 else insights.MIXED
+        says = " and ".join(f"{who} {'bought' if net > 0 else 'sold'} ₹{abs(net):,.1f} cr net" for who, net in (("FIIs", fii), ("DIIs", dii)))
+        out.append(_insight("cash", "FII and DII cash", lean, f"{says} on {flows[0].day:%d %b}."))
+
+    closes = {r.day: r.close for r in nifty}
+    fiis = [p for p in held if p.who == "FII" and p.day in closes and p.fut_index_long + p.fut_index_short]
+    after = [closes[p.day] for p in fiis]
+    if len(fiis) > insights.MIN_HISTORY:
+        shares = [100 * p.fut_index_long / (p.fut_index_long + p.fut_index_short) for p in fiis]
+        ranks = [insights.rank(shares[: i + 1]) for i in range(len(shares))]
+        leans = [None if r is None else insights.lean(r, 20, 80) for r in ranks]
+        out.append(_insight(
+            "futures", "FII index futures", leans[-1] or insights.MIXED,
+            f"FIIs are {shares[-1]:.0f}% long, higher than on {ranks[-1]:.0f}% of the past year's days. Read against their own habit, not against 50%.",
+            insights.record(leans, after),
+        ))
+    if fiis:
+        # Calls net long and puts net short gain in a rise; the reverse gains in a fall.
+        leans = [
+            insights.BULL if c > 0 > p else insights.BEAR if c < 0 < p else insights.MIXED
+            for c, p in ((x.call_index_long - x.call_index_short, x.put_index_long - x.put_index_short) for x in fiis)
+        ]
+        x = fiis[-1]
+        calls, puts = ("bought more than sold" if a > b else "sold more than bought" for a, b in ((x.call_index_long, x.call_index_short), (x.put_index_long, x.put_index_short)))
+        out.append(_insight("options", "FII index options", leans[-1], f"FIIs have calls {calls} and puts {puts}. This can also be a hedge on shares they own.", insights.record(leans, after)))
+    return out
+
+
+def _expected_range(nifty: list[IndexDay], vix: list[IndexDay]) -> list[dict[str, Any]]:
+    fear = {r.day: r.close for r in vix}
+    both = [(r.close, fear[r.day]) for r in nifty if r.day in fear]
+    return insights.expected_range([c for c, _ in both], [v for _, v in both]) if both else []
+
+
+def _pre_open() -> dict[str, Any] | None:
+    """The last auction: how many stocks were matched higher and lower, and the largest gaps where at least
+    ₹10 lakh changed hands: below that a gap is one order."""
+    with session() as s:
+        day = s.exec(select(func.max(PreOpen.day))).one()
+        if day is None:
+            return None
+        rows = s.exec(select(PreOpen, Metric).join(Metric, col(Metric.symbol) == col(PreOpen.symbol)).where(PreOpen.day == day, Metric.kind == "stock")).all()
+    traded = sorted(((p, m) for p, m in rows if p.turnover_cr >= 0.1), key=lambda x: x[0].change_pct)
+
+    def gaps(found: Sequence[tuple[PreOpen, Metric]]) -> list[dict[str, Any]]:
+        return [{"symbol": p.symbol, "name": m.name, "close": p.price, "change_1d": p.change_pct, "turnover_cr": p.turnover_cr} for p, m in found]
+    return {
+        "day": day, "up": sum(p.change_pct > 0 for p, _ in rows), "down": sum(p.change_pct < 0 for p, _ in rows),
+        "gainers": gaps([x for x in traded[::-1] if x[0].change_pct > 0][:8]), "losers": gaps([x for x in traded if x[0].change_pct < 0][:8]),
+    }
+
+
 def market() -> dict[str, Any]:
     day = last_trading_day()
     if day is None:
@@ -80,8 +154,8 @@ def market() -> dict[str, Any]:
         def count(*where: Any) -> int:
             return s.exec(select(func.count()).select_from(Metric).where(stock, *where)).one()
 
-        def movers(order: Any) -> list[dict[str, Any]]:
-            q = select(Metric).where(stock, col(Metric.turnover_cr) >= 10, col(Metric.change_1d).is_not(None)).order_by(order).limit(8)
+        def movers(order: Any, *where: Any) -> list[dict[str, Any]]:
+            q = select(Metric).where(stock, col(Metric.turnover_cr) >= 10, col(Metric.change_1d).is_not(None), *where).order_by(order).limit(8)
             return [{k: getattr(m, k) for k in ("symbol", "name", "close", "change_1d", "volume_ratio")} for m in s.exec(q)]
 
         with_200 = count(col(Metric.sma200).is_not(None))
@@ -90,20 +164,91 @@ def market() -> dict[str, Any]:
         held_history = s.exec(select(ParticipantDay).where(ParticipantDay.day >= day - timedelta(days=HISTORY_DAYS)).order_by(col(ParticipantDay.day))).all()
         deal_day = s.exec(select(func.max(Deal.day))).one()
         deals = s.exec(select(Deal).where(Deal.day == deal_day).order_by((col(Deal.qty) * col(Deal.price)).desc()).limit(12)).all() if deal_day else []
+        breadth = {
+            "advances": count(col(Metric.change_1d) > 0), "declines": count(col(Metric.change_1d) < 0),
+            "above_200d_pct": round(100 * count(col(Metric.close) > col(Metric.sma200)) / with_200, 1) if with_200 else None,
+            "at_high": count(col(Metric.from_high) >= -1), "stocks": count(),
+        }
+        sectors = sorted((_index(n, history[n]) | {"history": []} for n in SECTORS if n in history), key=lambda x: -(x["ret_1m"] or 0))
+        nifty = history.get("Nifty 50", [])
         return {
             "day": day,
+            "insights": _insights(breadth, sectors, flows, held_history, nifty), "expected_range": _expected_range(nifty, history.get("India VIX", [])),
             "indices": [_index(n, history[n]) for n in HEADLINE if n in history],
-            "sectors": sorted((_index(n, history[n]) | {"history": []} for n in SECTORS if n in history), key=lambda x: -(x["ret_1m"] or 0)),
-            "breadth": {
-                "advances": count(col(Metric.change_1d) > 0), "declines": count(col(Metric.change_1d) < 0),
-                "above_200d_pct": round(100 * count(col(Metric.close) > col(Metric.sma200)) / with_200, 1) if with_200 else None,
-                "at_high": count(col(Metric.from_high) >= -1), "stocks": count(),
-            },
+            "sectors": sectors, "breadth": breadth,
             "gainers": movers(col(Metric.change_1d).desc()), "losers": movers(col(Metric.change_1d)),
+            "active_up": movers(col(Metric.volume_ratio).desc(), col(Metric.volume_ratio) >= BUSY, col(Metric.change_1d) > 0),
+            "active_down": movers(col(Metric.volume_ratio).desc(), col(Metric.volume_ratio) >= BUSY, col(Metric.change_1d) < 0),
+            "pre_open": _pre_open(),
             "cash_flows": [f.model_dump() for f in flows], "participants": [p.model_dump() for p in held],
             "participant_history": _long_shares(held_history),
             "deals": [d.model_dump() for d in deals],
         }
+
+
+BUSY = 1.5  # times the 20-day average volume
+PHASES = {
+    "leading": "Ahead of the Nifty over three months, and still gaining on it.",
+    "weakening": "Ahead of the Nifty over three months, but it lost ground this month.",
+    "improving": "Behind the Nifty over three months, but it gained ground this month.",
+    "lagging": "Behind the Nifty over three months, and still losing ground.",
+}
+
+
+def sectors(names: Collection[str] = tuple(datasets.SECTOR_FILES)) -> dict[str, Any]:
+    """Each of these indices, the sectors unless others are named, against the Nifty, and what its stocks are doing."""
+    day = last_trading_day()
+    if day is None:
+        return {"day": None, "rows": []}
+    history = _index_history([BENCHMARK, *names], day - timedelta(days=HISTORY_DAYS))
+    nifty = {r.day: r.close for r in history.get(BENCHMARK, [])}
+    members: dict[str, list[Metric]] = {}
+    with session() as s:
+        for name, m in s.exec(select(IndexMember.index_name, Metric).join(Metric, col(Metric.symbol) == col(IndexMember.symbol))):
+            members.setdefault(name, []).append(m)
+    out = []
+    for name in names:
+        if name not in history:
+            continue
+        ratio = [r.close / nifty[r.day] for r in history[name] if r.day in nifty]
+        phases = [insights.phase(ratio[: i + 1]) for i in range(len(ratio))]
+        now, stocks = phases[-1] if phases else None, members.get(name, [])
+        measured = [m for m in stocks if m.sma50 is not None]
+        above = sum(m.close > m.sma50 for m in measured)  # type: ignore[operator]
+        lean = insights.MIXED
+        if now and measured:
+            inside = insights.lean(100 * above / len(measured), 40, 60)
+            lean = inside if inside == (insights.BULL if now in ("leading", "improving") else insights.BEAR) else insights.MIXED
+        out.append(_index(name, history[name]) | {
+            "phase": now, "lean": lean, "reading": PHASES.get(now or "", "Too little history to say."),
+            "record": insights.record(phases, ratio) if phases else None,
+            "stocks": len(stocks), "measured": len(measured), "above_50d": above,
+            "up": sum((m.change_1d or 0) > 0 for m in stocks), "down": sum((m.change_1d or 0) < 0 for m in stocks),
+            "busy": sum((m.volume_ratio or 0) >= BUSY for m in stocks),
+        })
+    return {"day": day, "rows": sorted(out, key=lambda x: -(x["ret_1m"] or 0))}
+
+
+def sector(name: str) -> dict[str, Any]:
+    """One sector or strategy index: where it stands, how far it usually moves, and each stock against it."""
+    files = datasets.SECTOR_FILES | datasets.STRATEGY_FILES
+    if name not in files:
+        raise NotFound(f"no index {name!r}")
+    found = sectors([name])
+    if not found["rows"]:
+        raise NotFound(f"no prices for {name!r} yet")
+    row, since = found["rows"][0], found["day"] - timedelta(days=HISTORY_DAYS)
+    index = {r.day: r.close for r in _index_history([name], since)[name]}
+    with session() as s:
+        stocks = s.exec(select(Metric).join(IndexMember, col(IndexMember.symbol) == col(Metric.symbol)).where(IndexMember.index_name == name)).all()
+    bars = prices.load(since, [m.symbol for m in stocks])
+    return row | {
+        "day": found["day"], "listed": bool(files[name]), "expected_range": insights.usual_range(list(index.values())),
+        "members": [m.model_dump() | {
+            "trend": insights.trend(m.close, m.sma50, m.sma200), "sector_beta": beta(bars[m.symbol], index),
+            "vs_sector": round(m.ret_1m - row["ret_1m"], 2) if m.ret_1m is not None and row["ret_1m"] is not None else None,
+        } for m in stocks],
+    }
 
 
 def tape() -> list[dict[str, Any]]:
@@ -143,6 +288,43 @@ def stocks(screen: str = "", q: str = "", industry: str = "", sort: str = "", de
     return {"rows": [m.model_dump() for m in rows], "total": total, "page": page, "pages": pages, "size": size, "industries": industries}
 
 
+TRENDS = {
+    "uptrend": (insights.BULL, "Above its 50-day average, and that above the 200-day."),
+    "pullback": (insights.MIXED, "Below its 50-day average, inside a longer rise."),
+    "recovering": (insights.MIXED, "Back above its 50-day average, inside a longer fall."),
+    "downtrend": (insights.BEAR, "Below its 50-day average, and that below the 200-day."),
+}
+BUILDUPS = {
+    "long buildup": (insights.BULL, "Price and open interest both rose: new buyers."),
+    "short covering": (insights.MIXED, "Price rose as positions closed: sellers leaving, not new buyers."),
+    "short buildup": (insights.BEAR, "Price fell as open interest rose: new sellers."),
+    "long unwinding": (insights.MIXED, "Price and open interest both fell: buyers leaving, not new sellers."),
+}
+
+
+def heatmap() -> list[dict[str, Any]]:
+    """Every stock NSE names a sector for (the 750 largest), the largest first."""
+    keys = ("symbol", "name", "industry", "close", "change_1d", "ret_1w", "ret_1m", "ret_3m", "ret_1y", "mcap_cr")
+    with session() as s:
+        rows = s.exec(select(Metric).where(Metric.kind == "stock", Metric.industry != "").order_by(col(Metric.mcap_cr).desc())).all()
+    return [{k: getattr(m, k) for k in keys} for m in rows]
+
+
+def _stock_insights(m: Metric, f: FnoDay | None) -> list[dict[str, Any]]:
+    out = []
+    if state := insights.trend(m.close, m.sma50, m.sma200):
+        out.append(_insight("trend", f"Trend: {state}", *TRENDS[state]))
+    if m.rs is not None:
+        out.append(_insight("strength", "Against other stocks", insights.lean(m.rs, 30, 70), f"Did better than {m.rs:.0f}% of stocks over three and six months."))
+    if m.volume_ratio is not None and m.change_1d is not None:
+        lean = insights.MIXED if m.volume_ratio < BUSY or not m.change_1d else insights.BULL if m.change_1d > 0 else insights.BEAR
+        kept = f", {m.deliv_pct:.0f}% of it delivered" if m.deliv_pct is not None else ""
+        out.append(_insight("volume", "Volume", lean, f"{m.volume_ratio:.1f} times its 20-day average{kept}, with the price {m.change_1d:+.1f}%."))
+    if f and f.day == m.day and (built := buildup(f.fut_change_pct, f.fut_oi_change_pct)):
+        out.append(_insight("futures", f"Futures: {built}", *BUILDUPS[built]))
+    return out
+
+
 def security(symbol: str) -> dict[str, Any]:
     symbol = symbol.upper()
     day = last_trading_day()
@@ -155,7 +337,14 @@ def security(symbol: str) -> dict[str, Any]:
         meetings = s.exec(select(BoardMeeting).where(BoardMeeting.symbol == symbol, BoardMeeting.day >= today()).order_by(col(BoardMeeting.day))).all()
         deals = s.exec(select(Deal).where(Deal.symbol == symbol).order_by(col(Deal.day).desc()).limit(20)).all()
         derivative = s.exec(select(FnoDay).where(FnoDay.symbol == symbol).order_by(col(FnoDay.day).desc()).limit(1)).first()
+        shorted = s.exec(select(ShortSale).where(ShortSale.symbol == symbol).order_by(col(ShortSale.day).desc()).limit(1)).first()
+        auction = s.exec(select(PreOpen).where(PreOpen.symbol == symbol).order_by(col(PreOpen.day).desc()).limit(1)).first()
+        mine = set(s.exec(select(IndexMember.index_name).where(IndexMember.symbol == symbol)).all())
     return {
+        "insights": _stock_insights(metric, derivative) if metric else [], "expected_range": insights.usual_range([b.close for b in bars]),
+        "sectors": [{k: x[k] for k in ("name", "phase", "lean", "reading", "ret_1m")} for x in sectors()["rows"] if x["name"] in mine] if mine else [],
+        "strategies": [n for n in datasets.STRATEGY_FILES if n in mine],
+        "short_sale": shorted.model_dump() if shorted else None, "pre_open": auction.model_dump() if auction else None,
         "symbol": symbol, "metric": metric.model_dump() if metric else None,
         "bars": [{"day": b.day, "open": round(b.open, 2), "high": round(b.high, 2), "low": round(b.low, 2), "close": round(b.close, 2), "volume": round(b.volume)} for b in bars],
         "actions": [a.model_dump() for a in actions], "meetings": [m.model_dump() for m in meetings],
@@ -168,11 +357,15 @@ def etfs() -> list[dict[str, Any]]:
     the same index adds cost, not variety."""
     with session() as s:
         rows = s.exec(select(Metric).where(Metric.kind == "etf").order_by(col(Metric.turnover_cr).desc())).all()
+        # The NAV comes a day late: it is held against that day's price, never today's.
+        nav_day = s.exec(select(func.max(EtfNav.day))).one()
+        worth = select(EtfNav, EquityDay.close).join(EquityDay, (col(EquityDay.symbol) == col(EtfNav.symbol)) & (col(EquityDay.day) == col(EtfNav.day)))
+        premium = {n.symbol: round(100 * (close / n.nav - 1), 2) for n, close in s.exec(worth.where(EtfNav.day == nav_day))}
     seen: set[tuple[str, str]] = set()
     out = []
     for m in rows:
         key = (m.asset_class, m.underlying.casefold())
-        out.append(m.model_dump() | {"most_traded": key not in seen})
+        out.append(m.model_dump() | {"most_traded": key not in seen, "premium": premium.get(m.symbol), "nav_day": nav_day})
         seen.add(key)
     return out
 

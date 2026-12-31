@@ -14,7 +14,7 @@ import pytest
 from sqlmodel import select
 
 from app import holdings, settings
-from app.brokers import account, fyers
+from app.brokers import account, demo, fyers
 from app.brokers.fyers import IST, Fyers, contract
 from app.brokers.trips import Fill, match
 from app.core.db import kv_get, kv_set, session
@@ -300,3 +300,25 @@ def test_trades_entered_by_hand_are_there_without_a_broker() -> None:
     [t] = account.trades()["trades"]
     assert (t["source"], t["pnl"], t["day"], t["hour"], t["strategy_label"]) == ("hand", 95, "2026-12-09", None, "Swing")
     assert account.refresh() == "" and not account.status()["configured"]
+
+
+def test_demo_data_says_so_and_a_real_login_removes_it(server: Server) -> None:
+    with pytest.raises(Refused, match="NSE prices"):
+        demo.fill()
+    with session() as s:
+        for name in {*demo.INTRADAY, *(h[0] for h in demo.HELD), *(x[0] for x in demo.SWINGS)}:
+            for back in range(demo.SESSIONS):
+                s.add(EquityDay(symbol=name, day=TODAY - timedelta(days=back), series="EQ", prev_close=100, open=100, high=103, low=99, close=102, volume=1, turnover_cr=1))
+        s.commit()
+    demo.fill()
+    demo.fill()  # again replaces it
+    assert account.status()["demo"] and len(account.status()["positions"]) == 3
+    assert len({t["strategy"] for t in account.trades()["trades"]}) >= 3 and account.trades()["unmatched"] == 0
+    log_in()
+    assert not account.status()["demo"] and account.trades()["trades"] == [] and account.orders("", 1, 20)["total"] == 0
+    stored(trade("NSE:SBIN-EQ", 1, 1, 100))
+    with pytest.raises(Refused, match="real"):
+        demo.fill()
+    demo.clear()  # nothing to do: a real account is never emptied
+    with session() as s:
+        assert len(s.exec(select(BrokerTrade)).all()) == 1

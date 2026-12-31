@@ -28,8 +28,8 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
 - `app/nse/client.py`: the only code that talks to NSE. `datasets.py`: every report, where it is, how it
   is read and where it goes. `sync.py`: which days are missing.
 - `app/research/`: `prices.py` (split-adjusted bars; the only way prices are read for analysis),
-  `compute.py` (the `Metric` table), `screens.py` (the horizon screens), `portfolio.py`, `views.py` (what
-  the pages read), `report.py` (the evening message).
+  `compute.py` (the `Metric` table), `screens.py` (the horizon screens), `portfolio.py`, `insights.py` (what the
+  numbers say of the market, a sector or a stock, and their past record), `views.py` (what the pages read), `report.py` (the evening message).
 - `app/holdings.py`: the owner's money, entered by hand: deposits split between buckets, positions, what each is worth, and what needs
   doing. Rows are kept as dealt; splits are applied on reading. The API writes them, never the worker.
 - `app/options/pricing.py`: payoff, probability, Black-Scholes, implied volatility. Pure.

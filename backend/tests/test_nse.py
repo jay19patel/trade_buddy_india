@@ -11,7 +11,7 @@ import pytest
 from sqlmodel import select
 
 from app.core.db import session
-from app.core.models import CorporateAction, Deal, EquityDay, Fetch, FnoDay, Security
+from app.core.models import CorporateAction, Deal, EquityDay, Fetch, FnoDay, IndexMember, Security
 from app.nse import datasets, sync
 from app.nse.client import NotPublished, NseClient
 from app.research import prices
@@ -103,6 +103,19 @@ def test_a_stored_file_is_never_asked_for_again_and_a_missing_one_is(monkeypatch
     assert sync.read_raw("prices", DAY, "csv") == bhavcopy(DAY, BOSCH)
 
 
+def test_a_gap_left_by_a_machine_that_was_off_is_looked_back_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sync, "today", lambda: DAY)
+    assert sync.days_to_look_back(10, 400) == 10  # an empty database is filled by hand
+    with session() as s:
+        s.add_all([Fetch(dataset="prices", day=DAY - timedelta(days=n), status="ok" if n % 2 else "closed", at=0) for n in range(40) if n not in (5, 24, 25)])
+        s.commit()
+    assert sync.days_to_look_back(10, 400) == 26
+    with session() as s:
+        s.add_all([Fetch(dataset="prices", day=DAY - timedelta(days=n), status="closed", at=0) for n in (24, 25)])
+        s.commit()
+    assert sync.days_to_look_back(10, 400) == 10
+
+
 def test_one_unreadable_file_is_recorded_and_does_not_stop_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sync, "today", lambda: DAY)
     with pytest.raises(RuntimeError, match="indices"):
@@ -130,6 +143,27 @@ def test_a_days_deals_are_replaced_not_added_to() -> None:
         datasets.store_deals(s, rows(2))
         s.commit()
         assert len(s.exec(select(Deal)).all()) == 2
+
+
+def test_live_lists_carry_their_own_day_and_leave_out_what_has_no_number() -> None:
+    def matched(symbol: str, series: str, iep: float) -> str:
+        return f'{{"metadata": {{"symbol": "{symbol}", "series": "{series}", "iep": {iep}, "pChange": 0.19, "finalQuantity": 86009, "totalTurnover": 13363218}}}}'
+    raw = f'{{"timestamp": "23-Dec-2026 09:09:18", "data": [{matched("TATASTEEL", "EQ", 155.37)}, {matched("QUIET", "EQ", 0)}, {matched("TRUST", "IV", 5)}]}}'.encode()
+    (r,) = datasets.pre_open(raw, DAY + timedelta(days=2))  # asked for on a holiday
+    assert (r["symbol"], r["day"], r["price"], round(r["turnover_cr"], 2)) == ("TATASTEEL", DAY, 155.37, 1.34)
+    navs = b'{"navDate": "22-Dec-2026", "data": [{"symbol": "NIFTYBEES", "nav": "286.2223"}, {"symbol": "NEW", "nav": null}, {"symbol": "OLD", "nav": "-"}]}'
+    assert datasets.etf_navs(navs, DAY) == [{"symbol": "NIFTYBEES", "day": DAY - timedelta(days=1), "nav": 286.2223}]
+    short = b'{"SHORT_DEALS_DATA": [{"symbol": "ABB", "date": "22-Dec-2026", "qty": "1064"}]}'
+    assert datasets.short_sales(short, DAY) == [{"symbol": "ABB", "day": DAY - timedelta(days=1), "qty": 1064}]
+
+
+def test_a_stock_that_left_a_sector_is_dropped_from_it_only() -> None:
+    head = b"Company Name,Industry,Symbol,Series,ISIN Code\n"
+    with session() as s:
+        for index, symbols in (("Nifty Metal", (b"SAIL", b"NMDC")), ("Nifty PSE", (b"NMDC",)), ("Nifty Metal", (b"SAIL",))):
+            datasets.store_members(s, datasets.members(index)(head + b"".join(b"x,y," + x + b",EQ,z\n" for x in symbols), DAY))
+        s.commit()
+        assert {(m.index_name, m.symbol) for m in s.exec(select(IndexMember))} == {("Nifty Metal", "SAIL"), ("Nifty PSE", "NMDC")}
 
 
 # -- splits and bonuses ------------------------------------------------------------------------------

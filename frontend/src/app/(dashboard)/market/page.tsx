@@ -6,9 +6,10 @@ import { Deals } from "@/components/research/deals";
 import { Breadth, CashBars, LongShare, PositionHeatmap, PositionTrend } from "@/components/research/flows";
 import { heat } from "@/components/research/heat";
 import { IndexChart } from "@/components/research/index-chart";
+import { DataSays, InsightNote } from "@/components/research/insights";
 import { NoData } from "@/components/research/no-data";
 import { Change } from "@/components/shared/change";
-import { PageHeader } from "@/components/shared/page";
+import { PageHeader, SectionLabel } from "@/components/shared/page";
 import { Stat } from "@/components/shared/stat";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,12 +19,12 @@ import { useApi } from "@/lib/live";
 import type { IndexRow, Market, MarketData, Mover } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-function Movers({ title, rows }: { title: string; rows: Mover[] }) {
+function Movers({ title, rows, hint = "₹10 cr or more traded a day" }: { title: string; rows: Mover[]; hint?: string }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
-        <span className="text-xs text-muted-foreground">₹10 cr or more traded a day</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
       </CardHeader>
       <CardContent className="p-0">
         {!rows.length ? (
@@ -39,7 +40,9 @@ function Movers({ title, rows }: { title: string; rows: Mover[] }) {
                   </TableCell>
                   <TableCell className="num text-right">{price(m.close)}</TableCell>
                   <TableCell className="text-right"><Change value={m.change_1d} /></TableCell>
-                  <TableCell className="num text-right text-muted-foreground" title="Volume against its 20-day average">{m.volume_ratio ? `${num(m.volume_ratio, 1)}× vol` : "—"}</TableCell>
+                  {m.turnover_cr === undefined
+                    ? <TableCell className="num text-right text-muted-foreground" title="Volume against its 20-day average">{m.volume_ratio ? `${num(m.volume_ratio, 1)}× vol` : "—"}</TableCell>
+                    : <TableCell className="num text-right text-muted-foreground" title="Matched in the auction">{crore(m.turnover_cr)}</TableCell>}
                 </TableRow>
               ))}
             </TableBody>
@@ -82,11 +85,24 @@ function Body({ m }: { m: MarketData }) {
         <Stat label="At a 52-week high" value={num(b.at_high, 0)} hint="within 1% of it" />
       </div>
       <Breadth b={b} />
+      <DataSays insights={m.insights} range={m.expected_range} />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Movers title="Biggest gainers" rows={m.gainers} />
         <Movers title="Biggest losers" rows={m.losers} />
+        <Movers title="Heavy volume, price up" rows={m.active_up} hint="1.5× its 20-day average or more" />
+        <Movers title="Heavy volume, price down" rows={m.active_down} hint="1.5× its 20-day average or more" />
       </div>
+
+      {m.pre_open && (
+        <>
+          <SectionLabel title="Before the open" hint={`the auction of ${day(m.pre_open.day)}: ${num(m.pre_open.up, 0)} stocks matched higher, ${num(m.pre_open.down, 0)} lower`} />
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <Movers title="Gapped up" rows={m.pre_open.gainers} hint="₹10 lakh or more matched" />
+            <Movers title="Gapped down" rows={m.pre_open.losers} hint="₹10 lakh or more matched" />
+          </div>
+        </>
+      )}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Card>
@@ -95,6 +111,7 @@ function Body({ m }: { m: MarketData }) {
             <span className="text-xs text-muted-foreground">strongest month first; deeper colour is a bigger move in its column</span>
           </CardHeader>
           <CardContent className="p-0">
+            <InsightNote insights={m.insights} of="sectors" />
             <Table>
               <TableHeader>
                 <TableRow>
@@ -105,7 +122,7 @@ function Body({ m }: { m: MarketData }) {
               <TableBody>
                 {m.sectors.map((s) => (
                   <TableRow key={s.name}>
-                    <TableCell className="font-medium">{s.name.replace("Nifty ", "")}</TableCell>
+                    <TableCell><Link href={`/stocks/sectors/${encodeURIComponent(s.name)}`} className="font-medium hover:text-primary">{s.name.replace("Nifty ", "")}</Link></TableCell>
                     {moves(s).map((v, i) => <TableCell key={i} className="num px-2 text-right" style={{ background: heat(v, largest[i]) }}>{signedPct(v, 1)}</TableCell>)}
                     <TableCell className="num px-2 text-right">{num(s.pe, 1)}</TableCell>
                   </TableRow>
@@ -122,6 +139,7 @@ function Body({ m }: { m: MarketData }) {
               <span className="text-xs text-muted-foreground">history builds from the first download</span>
             </CardHeader>
             <CardContent className="p-0">
+              <InsightNote insights={m.insights} of="cash" />
               {!m.cash_flows.length ? <Empty title="Not downloaded yet" /> : (
                 <>
                 <CashBars flows={m.cash_flows} />
@@ -151,6 +169,7 @@ function Body({ m }: { m: MarketData }) {
               {m.participants[0] && <span className="text-xs text-muted-foreground">contracts open on {day(m.participants[0].day)}</span>}
             </CardHeader>
             <CardContent className="p-0">
+              <InsightNote insights={m.insights} of="futures" />
               <Table>
                 <TableHeader>
                   <TableRow><TableHead>Who</TableHead><TableHead className="text-right">Long</TableHead><TableHead className="text-right">Short</TableHead><TableHead className="text-right">Long share</TableHead></TableRow>
@@ -186,6 +205,7 @@ function Body({ m }: { m: MarketData }) {
               <span className="text-xs text-muted-foreground">indigo: mostly long, orange: mostly short</span>
             </CardHeader>
             <CardContent className="p-0">
+              <InsightNote insights={m.insights} of="options" />
               <PositionHeatmap rows={m.participants} />
               <p className="px-5 py-4 text-xs text-muted-foreground">Long futures or calls gain when the market rises. Long puts gain when it falls, so read that column the other way round.</p>
             </CardContent>

@@ -25,10 +25,14 @@ from app.core.models import (
     CorporateAction,
     Deal,
     EquityDay,
+    EtfNav,
     FnoDay,
     IndexDay,
+    IndexMember,
     ParticipantDay,
+    PreOpen,
     Security,
+    ShortSale,
 )
 from app.nse.client import ARCHIVES, SITE, NotPublished
 from app.options.pricing import implied_vol, intrinsic
@@ -294,6 +298,29 @@ def board_meetings(raw: bytes, day: date) -> Rows:
     return [{"symbol": r["symbol"], "day": parse_day(r["date"]), "purpose": r["purpose"]} for r in json.loads(raw)]
 
 
+def pre_open(raw: bytes, day: date) -> Rows:
+    file = json.loads(raw)
+    held = parse_day(file["timestamp"].split()[0])  # the last auction's, whatever the day asked for
+    return [
+        {"symbol": r["symbol"], "day": held, "price": r["iep"], "change_pct": r["pChange"], "qty": r["finalQuantity"], "turnover_cr": r["totalTurnover"] / 1e7}
+        for r in (x["metadata"] for x in file["data"]) if r["series"] in SERIES and r["iep"]
+    ]
+
+
+def etf_navs(raw: bytes, day: date) -> Rows:
+    file = json.loads(raw)
+    navs = ((r["symbol"], number(r["nav"] or "")) for r in file["data"])  # null for an ETF its fund house gave none for
+    return [{"symbol": symbol, "day": parse_day(file["navDate"]), "nav": nav} for symbol, nav in navs if nav]
+
+
+def short_sales(raw: bytes, day: date) -> Rows:
+    return [{"symbol": r["symbol"], "day": parse_day(r["date"]), "qty": int(need(r["qty"]))} for r in json.loads(raw)["SHORT_DEALS_DATA"]]
+
+
+def members(index: str) -> Callable[[bytes, date], Rows]:
+    return lambda raw, day: [{"index_name": index, "symbol": r["Symbol"]} for r in table(raw)]
+
+
 # -- storing --------------------------------------------------------------------------------------------
 
 
@@ -307,6 +334,11 @@ def store_deals(s: Session, rows: Rows) -> None:
     for day in {r["day"] for r in rows}:  # an evening file may list more than the afternoon's, in another order
         s.exec(delete(Deal).where(Deal.day == day, Deal.kind == rows[0]["kind"]))  # type: ignore[arg-type]
     replace_into(Deal)(s, rows)
+
+
+def store_members(s: Session, rows: Rows) -> None:
+    s.exec(delete(IndexMember).where(IndexMember.index_name == rows[0]["index_name"]))  # type: ignore[arg-type]
+    replace_into(IndexMember)(s, rows)
 
 
 def store_adjusted(s: Session, rows: Rows) -> None:
@@ -361,6 +393,34 @@ def _actions(index: str) -> Callable[[date], str]:
     return url
 
 
+# Each sector index and the end of its member list's file name, spelled as NSE spells it.
+SECTOR_FILES = {
+    "Nifty Auto": "niftyautolist", "Nifty Bank": "niftybanklist", "Nifty Cement": "niftyCement_list", "Nifty Chemicals": "niftyChemicals_list",
+    "Nifty Consumer Durables": "niftyconsumerdurableslist", "Nifty Energy": "niftyenergylist", "Nifty Financial Services": "niftyfinancelist",
+    "Nifty Financial Services Ex-Bank": "niftyfinancialservicesexbank_list", "Nifty FMCG": "niftyfmcglist", "Nifty Healthcare Index": "niftyhealthcarelist",
+    "Nifty IT": "niftyitlist", "Nifty Media": "niftymedialist", "Nifty Metal": "niftymetallist", "Nifty Oil & Gas": "niftyoilgaslist",
+    "Nifty Pharma": "niftypharmalist", "Nifty Private Bank": "nifty_privatebanklist", "Nifty PSU Bank": "niftypsubanklist", "Nifty Realty": "niftyrealtylist",
+    "Nifty REITs & Realty": "niftyREITsRealty_list", "Nifty500 Healthcare": "nifty500Healthcare_list",
+    "Nifty MidSmall Financial Services": "niftymidsmallfinancailservice_list", "Nifty MidSmall Healthcare": "niftymidsmallhealthcare_list",
+    "Nifty MidSmall IT & Telecom": "niftymidsmallitAndtelecom_list",
+}
+# Indices that pick stocks by a rule: what style the market is paying for. None: the index is shown without
+# its stocks, as no list was found, or (Momentum 30) the file under its name holds 50.
+STRATEGY_FILES = {
+    "Nifty200 Momentum 30": None, "Nifty Midcap150 Momentum 50": "niftymidcap150momentum50_list", "Nifty500 Momentum 50": "nifty500Momentum50_list",
+    "NIFTY100 Quality 30": "nifty100Quality30list", "NIFTY200 Quality 30": "nifty200Quality30_list", "NIFTY Midcap150 Quality 50": "niftymidcap150quality50list",
+    "Nifty Smallcap250 Quality 50": "niftySmallcap250_Quality50_list", "Nifty500 Quality 50": "nifty500Quality50_list",
+    "Nifty50 Value 20": "Nifty50_Value20", "Nifty200 Value 30": "nifty200Value30_list", "NIFTY500 Value 50": "nifty500Value50_list",
+    "Nifty Alpha 50": "nifty_Alpha_Index", "NIFTY100 Alpha 30": "nifty100Alpha30list", "Nifty200 Alpha 30": "nifty200alpha30_list",
+    "Nifty Low Volatility 50": None, "Nifty100 Low Volatility 30": "Nifty100LowVolatility30list", "Nifty500 Low Volatility 50": "nifty500LowVolatility50_list",
+    "NIFTY Alpha Low-Volatility 30": "nifty_alpha_lowvol30list", "Nifty High Beta 50": None, "Nifty Dividend Opportunities 50": "niftydivopp50list",
+    "Nifty Growth Sectors 15": "NiftyGrowth_Sectors15_Index", "Nifty500 Multicap Momentum Quality 50": "nifty500MulticapMomentumQuality50_list",
+    "Nifty Smallcap250 Momentum Quality 100": "niftySmallcap250MomentumQuality100_list",
+    "Nifty MidSmallcap400 Momentum Quality 100": "niftyMidSmallcap400MomentumQuality100_list", "Nifty500 Multifactor MQVLv 50": "nifty500MultifactorMQVLv50_list",
+}
+# Also fetched on its own at 09:12: by the evening the market has long opened.
+PRE_OPEN = Dataset("pre_open", "Prices matched before the market opens", lambda d: f"{SITE}/api/market-data-pre-open?key=ALL", pre_open, replace_into(PreOpen), "json")
+
 # One file per trading day, kept as history. `prices` is first: it says whether the day was one.
 DAILY = [
     Dataset("prices", "Prices and delivery, every stock and ETF", _archive("products/content/sec_bhavdata_full_%d%m%Y.csv"), prices, replace_into(EquityDay)),
@@ -382,12 +442,16 @@ LATEST = [
     Dataset("cash_flows", "FII and DII buying and selling in cash", lambda d: f"{SITE}/api/fiidiiTradeReact", cash_flows, replace_into(CashFlow), "json"),
     Dataset("bulk_deals", "Bulk deals", _archive("content/equities/bulk.csv"), deals("bulk"), store_deals, empty_ok=True),
     Dataset("block_deals", "Block deals", _archive("content/equities/block.csv"), deals("block"), store_deals, empty_ok=True),
+    Dataset("short_sales", "Shares sold short", lambda d: f"{SITE}/api/snapshot-capital-market-largedeal", short_sales, replace_into(ShortSale), "json", empty_ok=True),
+    Dataset("etf_navs", "Net asset value of every ETF", lambda d: f"{SITE}/api/etf", etf_navs, replace_into(EtfNav), "json"),
+    PRE_OPEN,
 ]
-# Dated files of which only the last trading day's matters.
+# Files of which only the last trading day's matters, asked for once for each.
 LAST_DAY = [
     Dataset("valuations", "P/E ratios", _archive("content/equities/peDetail/PE_%d%m%y.csv"), valuations, securities({"pe": None})),
     Dataset("market_caps", "Market capitalisation", _archive("archives/equities/bhavcopy/pr/PR%d%m%y.zip"), market_caps, securities(), "zip"),
     Dataset("surveillance", "Exchange surveillance lists", _archive("content/cm/REG1_IND%d%m%y.csv"), surveillance, securities({"surveillance": ""})),
     Dataset("fno_bans", "Stocks in the F&O ban", _archive("archives/fo/sec_ban/fo_secban_%d%m%Y.csv"), fno_bans, securities({"fno_ban": False}), empty_ok=True),
+    *(Dataset(f"members_{file}", f"Stocks in {name}", _archive(f"content/indices/ind_{file}.csv"), members(name), store_members) for name, file in (SECTOR_FILES | STRATEGY_FILES).items() if file),
 ]
 ALL: Iterable[Dataset] = (*DAILY, *LATEST, *LAST_DAY)

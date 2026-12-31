@@ -10,6 +10,7 @@ import { breakdown, byHour, byKey, filterTrades, summarise, weekday, WEEKDAYS, t
 import { NoTrades, TradesGaps, useTrades } from "@/components/analysis/source";
 import { TradesTable } from "@/components/analysis/trades-table";
 import { Breakdown, Chips, HourBars, Kpis, MonthCalendar, PnlHistory } from "@/components/analysis/views";
+import { BrokerNotice, useBroker } from "@/components/broker/connect";
 import { PageHeader } from "@/components/shared/page";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
@@ -112,10 +113,12 @@ function Results({ all, today }: { all: Trade[]; today: string }) {
 
 export default function PerformancePage() {
   const { data, error, isLoading, rows, source, tabs } = useTrades();
+  const { data: b } = useBroker();
   return (
     <>
       <PageHeader title="Performance" description="Every finished trade after charges: by day, hour, strategy, market and stock." actions={tabs} />
       <LoadError error={error} />
+      {b?.demo && <BrokerNotice b={b} />}
       {isLoading && <Loading rows={6} />}
       {data && <TradesGaps data={data} source={source} />}
       {data && (rows.length ? <Results key={source} all={rows} today={data.today} /> : <Card><NoTrades /></Card>)}

@@ -100,6 +100,17 @@ def last_trading_day() -> date | None:
         return s.exec(select(func.max(Fetch.day)).where(Fetch.dataset == "prices", Fetch.status == "ok")).one()
 
 
+def days_to_look_back(least: int, most: int) -> int:
+    """`least`, or further when a day after the first stored one was never settled: the machine was off."""
+    with session() as s:
+        settled = set(s.exec(select(Fetch.day).where(Fetch.dataset == "prices", col(Fetch.status).in_(("ok", "closed")))).all())
+    for back in range(most - 1, least - 1, -1):
+        day = today() - timedelta(days=back)
+        if settled and min(settled) < day and day not in settled:
+            return back + 1
+    return least
+
+
 def sync(days: int, client: NseClient | None = None, progress: Callable[[str], None] = lambda _: None) -> str:
     """The last `days` calendar days, newest first, then the current lists. Weekends are asked for too:
     NSE holds special sessions on them."""

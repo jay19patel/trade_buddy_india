@@ -7,9 +7,10 @@ import pytest
 from sqlmodel import select
 
 from app.core.db import session
-from app.core.models import EquityDay, Fetch, IndexDay, Metric, ParticipantDay, Security
+from app.core.models import CashFlow, EquityDay, EtfNav, Fetch, IndexDay, IndexMember, Metric, ParticipantDay, PreOpen, Security
 from app.errors import NotFound, Refused
-from app.research import compute, portfolio, report, screens, views
+from app.nse import datasets
+from app.research import compute, insights, portfolio, report, screens, views
 from app.research.compute import beta, drawdown
 from app.research.prices import Bar
 
@@ -149,9 +150,96 @@ def test_who_is_long_index_futures_by_day_and_absent_when_nothing_is_held() -> N
     assert views.market()["participant_history"] == [{"day": before, "FII": 50.0}, {"day": LAST, "FII": 25.0, "DII": None}]
 
 
+def test_a_reading_is_judged_by_what_followed_days_like_it() -> None:
+    closes = [100.0 + i % 10 for i in range(60)]  # five sessions on: higher from the first half of each ten
+    leans = ["bullish" if i % 10 < 5 else "bearish" for i in range(59)] + ["bullish"]
+    assert insights.record(leans, closes) == {"cases": 30, "up_pct": 100, "any_pct": 55, "sessions": 5}
+    assert insights.record(["mixed"] * 59 + ["bullish"], closes) is None  # too few like it
+    assert insights.rank([1.0] * 30) is None and insights.rank([*range(100), 80]) == 81
+
+
+def test_the_expected_range_is_what_vix_prices_in() -> None:
+    day, week = insights.expected_range([100.0] * 29 + [25_000.0], [15.87] * 30)
+    assert (day["points"], day["low"], day["high"]) == (250, 24_750, 25_250) and week["points"] == 559
+    assert (day["cases"], day["held_pct"]) == (29, 97)
+
+
+def test_the_market_page_reads_cash_only_when_both_agree() -> None:
+    seed("UP", rising(30))
+    compute.rebuild()
+
+    def cash(fii: float, dii: float) -> dict:
+        with session() as s:
+            for who, net in (("FII", fii), ("DII", dii)):
+                s.merge(CashFlow(day=LAST, who=who, buy_cr=0, sell_cr=0, net_cr=net))
+            s.commit()
+        return next(i for i in views.market()["insights"] if i["key"] == "cash")
+    assert [cash(5, 6)["lean"], cash(-5, -6)["lean"], cash(-5, 6)["lean"]] == ["bullish", "bearish", "mixed"]
+    assert cash(-5, 6)["reading"].startswith("FIIs sold ₹5.0 cr net and DIIs bought ₹6.0 cr net")
+
+
 def test_the_market_page_and_the_report_work_with_no_data_and_with_a_little() -> None:
     assert views.market() == {"day": None} and views.tape() == [] and compute.rebuild() == "no market data yet"
     seed("UP", rising(30))
     compute.rebuild()
     assert views.market()["breadth"]["stocks"] == 1
     assert "nothing passed" in report.build()
+
+
+def test_a_sectors_phase_and_a_stocks_trend() -> None:
+    up, down = [1 + i / 100 for i in range(70)], [2 - i / 100 for i in range(70)]
+    assert insights.phase(up) == "leading" and insights.phase(down) == "lagging" and insights.phase(up[:63]) is None
+    assert insights.phase([1.0] * 40 + [3.0] * 20 + [2.0] * 10) == "weakening" and insights.phase([3.0] * 40 + [1.0] * 20 + [2.0] * 10) == "improving"
+    assert [insights.trend(*x) for x in ((3, 2, 1), (1, 2, 1), (3, 1, 2), (1, 2, 3), (1, 2, None))] == ["uptrend", "pullback", "recovering", "downtrend", None]
+
+
+def test_a_sector_is_read_against_the_nifty_with_its_stocks() -> None:
+    closes = rising()
+    seed("STEEL", closes, industry="Metals")
+    seed("YOUNG", closes[-30:])
+    with session() as s:
+        for i, c in enumerate(closes):
+            day = LAST - timedelta(days=len(closes) - 1 - i)
+            s.add_all([IndexDay(name="Nifty Metal", day=day, close=c), IndexDay(name="Nifty 50", day=day, close=100 + i % 3 / 10)])
+        s.add_all([IndexMember(index_name="Nifty Metal", symbol=x) for x in ("STEEL", "YOUNG", "UNTRADED")])
+        s.add_all([IndexDay(name="Nifty Alpha 50", day=LAST, close=5), IndexMember(index_name="Nifty Alpha 50", symbol="STEEL")])
+        s.add_all([PreOpen(symbol="STEEL", day=LAST, price=1, change_pct=2, qty=1, turnover_cr=0.2), PreOpen(symbol="YOUNG", day=LAST, price=1, change_pct=-9, qty=1, turnover_cr=0.01)])
+        s.commit()
+    compute.rebuild()
+    (row,) = views.sectors()["rows"]
+    assert (row["phase"], row["lean"], row["stocks"], row["measured"], row["above_50d"]) == ("leading", "bullish", 2, 1, 1)
+    assert row["record"]["up_pct"] >= 50
+    members = {m["symbol"]: m for m in views.sector("Nifty Metal")["members"]}
+    assert members["STEEL"]["sector_beta"] == pytest.approx(1) and members["STEEL"]["vs_sector"] == pytest.approx(0, abs=0.01)
+    assert members["YOUNG"]["trend"] is None and members["YOUNG"]["sector_beta"] is None
+    stock = views.security("STEEL")
+    assert stock["strategies"] == ["Nifty Alpha 50"] and [r["name"] for r in views.sectors(datasets.STRATEGY_FILES)["rows"]] == ["Nifty Alpha 50"]
+    assert views.sector("Nifty Alpha 50")["phase"] is None  # one day of history says nothing
+    assert [x["name"] for x in stock["sectors"]] == ["Nifty Metal"] and stock["insights"][0]["lean"] == "bullish" and stock["pre_open"]["change_pct"] == 2
+    with session() as s:
+        s.add_all([metric("BOUGHT", volume_ratio=4.0), metric("SOLD", volume_ratio=3.0, change_1d=-2.0), metric("CALM", volume_ratio=1.2)])
+        s.commit()
+    page = views.market()
+    assert ([x["symbol"] for x in page["active_up"]], [x["symbol"] for x in page["active_down"]]) == (["BOUGHT"], ["SOLD"])
+    auction = page["pre_open"]
+    assert (auction["up"], auction["down"], [x["symbol"] for x in auction["gainers"]], auction["losers"]) == (1, 1, ["STEEL"], [])
+    with pytest.raises(NotFound):
+        views.sector("Nifty Nonsense")
+
+
+def test_an_etfs_premium_is_against_the_nav_of_the_same_day() -> None:
+    before = LAST - timedelta(days=1)
+    seed("NIFTYBEES", [*rising(28), 102, 150], kind="etf")
+    compute.rebuild()
+    with session() as s:
+        s.add(EtfNav(symbol="NIFTYBEES", day=before, nav=100))
+        s.commit()
+    (e,) = views.etfs()
+    assert (e["premium"], e["nav_day"]) == (2, before)
+
+
+def test_the_heatmap_holds_the_stocks_with_a_sector_largest_first() -> None:
+    with session() as s:
+        s.add_all([metric("SMALL", industry="Power", mcap_cr=10.0), metric("BIG", industry="Power", mcap_cr=99.0), metric("NONE"), metric("FUND", kind="etf", industry="Power")])
+        s.commit()
+    assert [r["symbol"] for r in views.heatmap()] == ["BIG", "SMALL"]

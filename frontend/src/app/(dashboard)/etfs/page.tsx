@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { crore, num, pct, price } from "@/lib/format";
+import { crore, day, num, pct, price, signedPct } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { Etf } from "@/lib/types";
 
@@ -49,7 +49,7 @@ export default function EtfsPage() {
         <Input aria-label="Search ETFs" placeholder="Symbol or index" value={q} onChange={(e) => setQ(e.target.value)} className="w-52" />
         <span className="flex items-center gap-2"><Switch id="best" checked={best} onCheckedChange={setBest} /><Label htmlFor="best">Only the most traded of each index</Label></span>
       </div>
-      <Notice>Prices are the market’s, not the fund’s NAV: in a thinly traded ETF the two can be far apart. Check the iNAV before buying one that trades little.</Notice>
+      <Notice>“Over NAV” is what the market paid above (+) or below (−) the fund’s own value{data?.[0]?.nav_day && ` on ${day(data[0].nav_day)}`}, the latest NAV published. Far above means overpaying: check the iNAV before buying.</Notice>
       <LoadError error={error} />
       {isLoading && !data && <Loading rows={10} />}
       {data && !data.length && <NoData />}
@@ -60,7 +60,7 @@ export default function EtfsPage() {
               <TableHeader>
                 <TableRow>
                   {head("symbol", "ETF", true)}{head("underlying", "Follows", true)}{head("close", "Price")}{head("change_1d", "1D")}{head("ret_1m", "1M")}{head("ret_6m", "6M")}
-                  {head("ret_1y", "1Y")}{head("vol_1y", "Volatility")}{head("max_dd", "Worst fall")}{head("beta", "Beta")}{head("turnover_cr", "Traded a day")}
+                  {head("ret_1y", "1Y")}{head("vol_1y", "Volatility")}{head("max_dd", "Worst fall")}{head("beta", "Beta")}{head("premium", "Over NAV")}{head("turnover_cr", "Traded a day")}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -73,6 +73,7 @@ export default function EtfsPage() {
                     <TableCell className="num text-right">{pct(e.vol_1y)}</TableCell>
                     <TableCell className="num text-right">{pct(e.max_dd)}</TableCell>
                     <TableCell className="num text-right">{num(e.beta)}</TableCell>
+                    <TableCell className="num text-right">{e.premium !== null && Math.abs(e.premium) >= 2 ? <Badge variant="warn">{signedPct(e.premium)}</Badge> : signedPct(e.premium)}</TableCell>
                     <TableCell className="num text-right">{crore(e.turnover_cr)}</TableCell>
                   </TableRow>
                 ))}

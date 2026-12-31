@@ -63,7 +63,11 @@ export interface StockPage {
   industries: string[];
 }
 
-export type Etf = Metric & { most_traded: boolean };
+/** One of the 750 largest stocks, each in one sector. */
+export type HeatStock = Pick<Metric, "symbol" | "name" | "industry" | "close" | "change_1d" | "ret_1w" | "ret_1m" | "ret_3m" | "ret_1y" | "mcap_cr">;
+
+/** `premium`: the price over the fund's own NAV, in percent, both of `nav_day`. */
+export type Etf = Metric & { most_traded: boolean; premium: Num; nav_day: string | null };
 
 export interface IndexRow {
   name: string;
@@ -78,7 +82,47 @@ export interface IndexRow {
   history: { day: string; close: number }[];
 }
 
-export type Mover = Pick<Metric, "symbol" | "name" | "close" | "change_1d" | "volume_ratio">;
+export type Mover = Pick<Metric, "symbol" | "name" | "close" | "change_1d"> & { volume_ratio?: Num; turnover_cr?: number };
+
+export type Lean = "bullish" | "bearish" | "mixed";
+export type Phase = "leading" | "weakening" | "improving" | "lagging";
+
+/** How often a rise followed days that read the same, beside any day. */
+export interface PastRecord {
+  cases: number;
+  up_pct: number;
+  any_pct: number;
+  sessions: number;
+}
+
+export interface ExpectedRange {
+  sessions: number;
+  points: number;
+  low: number;
+  high: number;
+  held_pct: Num;
+  cases: number;
+}
+
+export interface Sector extends IndexRow {
+  phase: Phase | null;
+  lean: Lean;
+  reading: string;
+  /** Here a rise is against the Nifty. */
+  record: PastRecord | null;
+  stocks: number;
+  /** Stocks old enough to have a 50-day average, and those above it. */
+  measured: number;
+  above_50d: number;
+  up: number;
+  down: number;
+  busy: number;
+}
+
+export type SectorMember = Metric & { trend: "uptrend" | "pullback" | "recovering" | "downtrend" | null; sector_beta: Num; vs_sector: Num };
+
+/** `listed`: whether NSE says which stocks are in it. */
+export type SectorDetail = Sector & { day: string; listed: boolean; expected_range: ExpectedRange[]; members: SectorMember[] };
 
 export interface Deal {
   day: string;
@@ -104,13 +148,28 @@ export interface Participant {
   put_index_short: number;
 }
 
+export interface Insight {
+  key: "breadth" | "trend" | "sectors" | "cash" | "futures" | "options" | "strength" | "volume";
+  title: string;
+  lean: Lean;
+  reading: string;
+  /** What Nifty did after days that read the same, beside any day. Null: not tested, or too few. */
+  record: PastRecord | null;
+}
+
 export interface MarketData {
   day: string;
+  insights: Insight[];
+  expected_range: ExpectedRange[];
   indices: IndexRow[];
   sectors: IndexRow[];
   breadth: { advances: number; declines: number; above_200d_pct: Num; at_high: number; stocks: number };
   gainers: Mover[];
   losers: Mover[];
+  /** The most volume against its own 20-day average, by which way the price went. */
+  active_up: Mover[];
+  active_down: Mover[];
+  pre_open: { day: string; up: number; down: number; gainers: Mover[]; losers: Mover[] } | null;
   cash_flows: { day: string; who: string; buy_cr: number; sell_cr: number; net_cr: number }[];
   participants: Participant[];
   /** Longs as a percentage of open index futures, oldest day first. */
@@ -156,6 +215,13 @@ export interface DailyBar {
 
 export interface SecurityDetail {
   symbol: string;
+  insights: Insight[];
+  expected_range: ExpectedRange[];
+  sectors: Pick<Sector, "name" | "phase" | "lean" | "reading" | "ret_1m">[];
+  /** Strategy indices that hold it. */
+  strategies: string[];
+  short_sale: { day: string; qty: number } | null;
+  pre_open: { day: string; price: number; change_pct: number } | null;
   metric: Metric | null;
   bars: DailyBar[];
   actions: { symbol: string; ex_date: string; subject: string }[];
@@ -276,6 +342,8 @@ export interface Portfolio {
 
 /** What FYERS says about the account. Everything but `connected` can be from an earlier login. */
 export interface Broker {
+  /** Everything below is invented, to look at the pages with. */
+  demo: boolean;
   configured: boolean;
   connected: boolean;
   until: number | null;
