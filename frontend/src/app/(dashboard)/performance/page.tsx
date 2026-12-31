@@ -18,13 +18,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { day } from "@/lib/format";
 import type { Trade } from "@/lib/types";
 
-const PERIODS = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["0", "All"]].map(([value, label]) => ({ value, label }));
+const PERIODS = [["1", "Today"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["0", "All"]].map(([value, label]) => ({ value, label }));
 const SIDES: Record<string, string> = { long: "Bought first", short: "Sold first" };
-const NONE: Filters = { strategies: [], markets: [], symbols: [], sides: [], days: 0, day: "" };
+const START: Filters = { strategies: [], markets: [], symbols: [], sides: [], days: 1, day: "" };
 const TOP = 10;
 
 function Results({ all, today }: { all: Trade[]; today: string }) {
-  const [f, setF] = useState(NONE);
+  const [f, setF] = useState(START);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [everySymbol, setEverySymbol] = useState(false);
   const set = (change: Partial<Filters>) => setF((x) => ({ ...x, ...change }));
@@ -62,7 +62,7 @@ function Results({ all, today }: { all: Trade[]; today: string }) {
         </CardContent>
       </Card>
 
-      {!rows.length ? <Card><Empty title="No finished trade matches">Widen the period or clear a filter.</Empty></Card> : (
+      {!rows.length ? <Card><Empty title={f.days === 1 ? "No matching trade finished today" : "No finished trade matches"}>Widen the period or clear a filter.</Empty></Card> : (
         <>
           <Kpis s={summarise(rows)} />
           <Card>

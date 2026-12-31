@@ -20,6 +20,7 @@ describe("analysis", () => {
     expect(pnls({})).toEqual([10, -4, -6]);
     expect(pnls({ strategies: ["options"] })).toEqual([-4]);
     expect(pnls({ markets: ["NSE shares"], symbols: ["SBIN"], sides: ["long"] })).toEqual([10, -6]);
+    expect(pnls({ days: 1 })).toEqual([-4, -6]); // today alone
     expect(pnls({ days: 2 })).toEqual([-4, -6]);
     expect(pnls({ days: 3 })).toEqual([10, -4, -6]);
     expect(pnls({ day: "2026-12-28" })).toEqual([10]);
