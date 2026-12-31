@@ -1,0 +1,213 @@
+"""Database tables. SQLite through SQLModel. The Celery worker writes market data and research; the
+API writes settings, sessions and read marks."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from sqlalchemy import JSON, Column
+from sqlmodel import Field, SQLModel
+
+
+class KV(SQLModel, table=True):
+    """Runtime settings and secrets the process generates for itself (the session key)."""
+
+    key: str = Field(primary_key=True)
+    value: Any = Field(sa_column=Column(JSON))
+
+
+class EventLog(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    ts: float = Field(index=True)
+    type: str = Field(index=True)
+    level: str  # info | warning | error
+    message: str
+    data: Any = Field(default=None, sa_column=Column(JSON))
+    read_at: float | None = None  # when it was read as a notification
+
+
+class JobRun(SQLModel, table=True):
+    """One run of a Celery job."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    job: str = Field(index=True)
+    started_at: float = Field(index=True)
+    ms: float | None = None  # None: still running, or the worker died in it
+    result: str = ""
+    error: str = ""
+
+
+# -- what NSE published ---------------------------------------------------------------------------
+
+
+class Fetch(SQLModel, table=True):
+    """The state of one dataset on one day. `ok` is never fetched again; `closed` was no trading day."""
+
+    dataset: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)
+    status: str  # ok | waiting | closed | error
+    rows: int = 0
+    at: float
+    error: str = ""
+
+
+class Security(SQLModel, table=True):
+    symbol: str = Field(primary_key=True)
+    name: str = ""
+    kind: str = "stock"  # stock | sme | etf
+    isin: str = ""
+    industry: str = ""  # NSE's, for the 750 stocks of the Total Market index
+    underlying: str = ""  # an ETF's index or commodity
+    asset_class: str = ""  # an ETF's: EQUITY | COMMODITY | DEBT | GLOBAL INDICES | HYBRID
+    pe: float | None = None
+    mcap_cr: float | None = None
+    surveillance: str = ""  # GSM, ASM, IRP...: the exchange's own warning
+    fno_ban: bool = False
+
+
+class EquityDay(SQLModel, table=True):
+    """One stock or ETF on one day, exactly as traded: prices are adjusted when read (`research.prices`)."""
+
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True, index=True)
+    series: str
+    prev_close: float
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+    turnover_cr: float
+    trades: int = 0
+    deliv_pct: float | None = None
+    adj_prev_close: float | None = None  # NSE's previous close restated for a split or bonus effective today
+
+
+class IndexDay(SQLModel, table=True):
+    name: str = Field(primary_key=True)
+    day: date = Field(primary_key=True, index=True)
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
+    close: float
+    change_pct: float | None = None
+    pe: float | None = None
+    pb: float | None = None
+    div_yield: float | None = None
+
+
+class FnoDay(SQLModel, table=True):
+    """One underlying's futures and options on one day; the full contract list stays in the raw file."""
+
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True, index=True)
+    spot: float
+    lot: int
+    fut_close: float | None = None  # the nearest future
+    fut_change_pct: float | None = None
+    fut_oi: int = 0  # every expiry, in shares
+    fut_oi_change_pct: float | None = None
+    call_oi: int = 0
+    put_oi: int = 0
+    pcr: float | None = None
+    expiry: date | None = None  # the nearest option expiry after `day`: max pain and IV are its
+    max_pain: float | None = None
+    atm_iv: float | None = None  # % a year
+
+
+class ParticipantDay(SQLModel, table=True):
+    """Open derivative contracts by who holds them."""
+
+    day: date = Field(primary_key=True)
+    who: str = Field(primary_key=True)  # Client | DII | FII | Pro
+    fut_index_long: int
+    fut_index_short: int
+    fut_stock_long: int
+    fut_stock_short: int
+    call_index_long: int
+    call_index_short: int
+    put_index_long: int
+    put_index_short: int
+
+
+class CashFlow(SQLModel, table=True):
+    """What FIIs and DIIs bought and sold in cash, in crore rupees."""
+
+    day: date = Field(primary_key=True)
+    who: str = Field(primary_key=True)  # FII | DII
+    buy_cr: float
+    sell_cr: float
+    net_cr: float
+
+
+class Deal(SQLModel, table=True):
+    """A bulk or block deal. The row number tells apart two identical deals of one day."""
+
+    day: date = Field(primary_key=True)
+    kind: str = Field(primary_key=True)  # bulk | block
+    idx: int = Field(primary_key=True)
+    symbol: str = Field(index=True)
+    client: str
+    side: str  # buy | sell
+    qty: int
+    price: float
+
+
+class CorporateAction(SQLModel, table=True):
+    symbol: str = Field(primary_key=True)
+    ex_date: date = Field(primary_key=True)
+    subject: str = Field(primary_key=True)
+
+
+class BoardMeeting(SQLModel, table=True):
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)
+    purpose: str = Field(primary_key=True)
+
+
+# -- what the research made of it -----------------------------------------------------------------
+
+
+class Metric(SQLModel, table=True):
+    """Every number the screens read, one row per security, rebuilt after each day's data. Returns and
+    levels are on split-adjusted prices; percentages are in percent. None: not enough history."""
+
+    symbol: str = Field(primary_key=True)
+    day: date
+    kind: str = Field(index=True)
+    name: str
+    industry: str = ""
+    underlying: str = ""
+    asset_class: str = ""
+    close: float
+    change_1d: float | None = None
+    ret_1w: float | None = None
+    ret_1m: float | None = None
+    ret_3m: float | None = None
+    ret_6m: float | None = None
+    ret_1y: float | None = None
+    sma20: float | None = None
+    sma50: float | None = None
+    sma200: float | None = None
+    rsi: float | None = None
+    atr_pct: float | None = None
+    vol_1y: float | None = None
+    max_dd: float | None = None
+    beta: float | None = None  # to the Nifty 50
+    from_high: float | None = None  # from the 52-week high
+    from_high_20d: float | None = None
+    rs: float | None = None  # percentile of the 3 and 6 month return among stocks
+    volume_ratio: float | None = None  # today over the 20-day average
+    deliv_pct: float | None = None
+    deliv_ratio: float | None = None
+    turnover_cr: float | None = None  # the 20-day median
+    pe: float | None = None
+    pe_rel: float | None = None  # P/E over its industry's median
+    mcap_cr: float | None = None
+    surveillance: str = ""
+    fno: bool = False
+    intraday: float | None = None  # each screen's score; None: it did not pass the screen's gates
+    swing: float | None = None
+    short_term: float | None = None
+    long_term: float | None = None

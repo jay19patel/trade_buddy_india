@@ -1,0 +1,56 @@
+# Roadmap
+
+The goal: a complete algorithmic trading system for the Indian market. Long term, short term, swing and
+intraday in stocks; ETFs on their own; options; and a portfolio spread across them.
+
+Each stage rests on the one before it. Update this file when a stage is done or the plan changes.
+
+## Done: data and research
+
+- NSE's daily files, downloaded on a schedule, checked, stored, adjusted for splits and bonuses.
+- Screens by holding period, ETF comparison, F&O analysis, diversification.
+
+## 1. Know whether the screens work
+
+Nothing here has been tested on the past, and that decides whether any later stage is worth building.
+
+- Replay each screen day by day on stored prices: what its top 10 or 20 did next, after costs, against
+  the Nifty 500.
+- More years of history (the price files go back to 2020 at least). Include stocks since delisted, or the
+  result flatters itself: the daily files hold them, today's listing does not.
+- Indian costs in one place: STT, stamp duty, exchange and SEBI charges, GST, DP charges, slippage.
+
+## 2. Fundamentals, for the long term
+
+- Quarterly results and shareholding from NSE's filings: growth, margins, debt, promoter holding and pledge.
+- A long-term screen that uses them.
+
+## 3. Strategies
+
+- One file each in `backend/app/strategies/` (the interface and a template are there), one per horizon to
+  begin with, each through stage 1's test.
+- Intraday strategies need intraday prices, which NSE's daily files do not have: a broker's data feed first.
+
+## 4. Portfolio
+
+- My actual holdings, entered or imported, with their profit and risk.
+- Targets across stocks, ETFs, gold and debt; what to buy or sell to get back to them.
+- Limits on one stock, one sector and one kind of bet.
+
+## 5. A broker
+
+- One Indian broker behind `backend/app/brokers/base.py`. Not chosen yet: Zerodha, Upstox, Dhan, Angel One
+  and Fyers all have APIs; compare price, data feed and order types.
+- SEBI's rules on retail algorithmic trading (registration, static IP, order rate) decide what is allowed.
+  Read the current circulars before writing this.
+- Orders by hand first, then automatic; loss limits and a stop-everything switch before either.
+
+## 6. Options
+
+- Strategies on the stored option history, their payoff and margin (`backend/app/options/pricing.py` has the
+  arithmetic), then live.
+
+## Data NSE publishes that is not read yet
+
+Pre-open prices, short selling, derivative volumes by participant, price-band changes, corporate
+announcements, IPOs, currency and commodity derivatives.

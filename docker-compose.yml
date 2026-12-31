@@ -1,0 +1,36 @@
+# Redis, the API and the Celery worker; the dashboard is deployed elsewhere. `docker compose up -d --build`
+x-app: &app
+  build: ./backend
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    REDIS_URL: redis://redis:6379/3
+  volumes:
+    - tradebuddy-data:/data
+  depends_on:
+    - redis
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  backend:
+    <<: *app
+    ports:
+      - "8000:8000"
+
+  # One worker with one process, always: it is the one writer of market data, and its beat the one clock.
+  worker:
+    <<: *app
+    command: ["celery", "-A", "app.worker", "worker", "--beat", "-s", "/data/celerybeat-schedule", "--loglevel", "INFO"]
+    healthcheck:
+      disable: true  # the image's check asks the API
+
+volumes:
+  tradebuddy-data:

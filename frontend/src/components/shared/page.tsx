@@ -1,0 +1,31 @@
+import type { ReactNode } from "react";
+
+/** An iOS large title. The header watches `data-large-title` and shows the small title once this scrolls away. */
+export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
+      <div className="min-w-0">
+        <h1 data-large-title className="text-[34px] font-semibold leading-[1.05] tracking-[-0.025em] text-hero sm:text-[40px]">
+          {title}
+        </h1>
+        {description && <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2 py-0.5 sm:justify-end">{actions}</div>}
+    </div>
+  );
+}
+
+/** A heading over a group of figures; `live` marks figures that move while trades are open. */
+export function SectionLabel({ title, hint, live }: { title: string; hint?: ReactNode; live?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1">
+      <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{title}</h2>
+      {live && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-profit-soft px-2 py-0.5 text-[11px] font-semibold text-profit">
+          <span className="size-1.5 rounded-full bg-profit" /> Live
+        </span>
+      )}
+      {hint && <span className="text-[13px] text-muted-foreground">{hint}</span>}
+    </div>
+  );
+}

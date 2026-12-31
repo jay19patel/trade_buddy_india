@@ -1,0 +1,142 @@
+# Engineering Guide
+
+## System Purpose
+
+TradeBuddy downloads what NSE publishes every day, stores it, and turns it into research on Indian
+stocks, ETFs, and futures and options. It is the first stage of an algorithmic trading system for the
+Indian market; `docs/ROADMAP.md` is the plan and is kept current. **It cannot trade: no broker exists.**
+
+- `backend/`: FastAPI on port 8000, and one Celery worker with its beat. SQLite through SQLModel. Redis
+  is only Celery's queue.
+- `frontend/`: Next.js 16 (App Router, TypeScript), Tailwind v4, shadcn/ui, SWR, recharts,
+  lightweight-charts. Port 3000; it proxies `/api` to the backend, and the live WebSocket connects to
+  the backend's `/ws` directly.
+
+## Architecture
+
+```
+NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, keep the raw file) ─► SQLite
+                                                                                            │
+   Celery worker (worker.py: schedule, JobRun) ─► research/compute ─► Metric table ◄────────┘
+                                                       │
+                              research/views ─► api/routes/research ─► dashboard
+   core/events.publish ─► EventLog table ─► EventHub (API follows the table) ─► /ws
+```
+
+- `app/worker.py`: every job, its schedule, and the record of its runs.
+- `app/nse/client.py`: the only code that talks to NSE. `datasets.py`: every report, where it is, how it
+  is read and where it goes. `sync.py`: which days are missing.
+- `app/research/`: `prices.py` (split-adjusted bars; the only way prices are read for analysis),
+  `compute.py` (the `Metric` table), `screens.py` (the horizon screens), `portfolio.py`, `views.py` (what
+  the pages read), `report.py` (the evening message).
+- `app/options/pricing.py`: payoff, probability, Black-Scholes, implied volatility. Pure.
+- `app/market/indicators.py`: EMA, RSI, ATR, supertrend, MACD, volatility. Pure, on plain lists.
+- `app/brokers/base.py`, `app/strategies/`: the interfaces later stages are written against. Nothing calls
+  them yet.
+- `app/core/`: `db.py`, `models.py` (every table), `events.py`, `logstore.py` (warnings and errors kept in
+  the event log), `security.py` (PIN, sessions).
+
+## Invariants
+
+Enforced by tests (`backend/tests`).
+
+1. **The date inside a file decides.** NSE answers a holiday with the last session's file and a 200. A
+   file whose own date differs from the day asked for is never stored.
+2. **A changed format is an error**, recorded and notified, never silent zeros.
+3. **Idempotent.** A dataset-day that is `ok` is not fetched again; every other one is retried within the
+   window. One bad file never stops the rest, and what did arrive is still researched.
+4. **Raw is kept.** Tables hold what traded; the file is kept as served. Adjustment happens on reading.
+5. **Splits and bonuses adjust, by NSE's own restated close,** only on a date its corporate actions name, or
+   where the price file's previous close is not the last one stored (a consolidation during a suspension).
+6. **Absent over wrong.** Too little history gives None and a dash, never a number; a stock without a
+   number a screen needs does not pass it.
+7. **One worker, one process.** It is the one writer of market data.
+8. **Gentle.** One request at a time, with a pause. No headers or tricks to get past a refusal.
+9. **Private by default.** Every `/api` route and `/ws` needs the PIN session unless in `PUBLIC_PATHS`.
+10. **Secrets stay in the process.** No endpoint returns one.
+11. **Screens say what they are.** Untested research is labelled so wherever it is shown.
+
+## Extension Points
+
+- **A dataset:** a reader and a line in `nse/datasets.py` (`DAILY`, `LATEST` or `LAST_DAY`), a table in
+  `core/models.py`, and a test on a few lines in NSE's own format.
+- **A screen:** an entry in `SCREENS` and a column of the same name on `Metric`. The page follows.
+- **A strategy:** copy `strategies/_template.py`.
+- **A job:** a task and an entry in `JOBS` in `worker.py`. The System page follows.
+- **A page:** a folder under `frontend/src/app/(dashboard)/`, an entry in `components/layout/nav.ts`, reads
+  via `useApi()`, writes via `api()`. If an event makes its data stale, add it in `lib/live.tsx`.
+
+## Commands
+
+```bash
+make install               # .venv with the backend, npm install for the dashboard
+make dev                   # API :8000, worker, dashboard :3000 (dev-backend / dev-worker / dev-frontend alone)
+make check                 # ruff, eslint, tsc, pytest, vitest
+make docker                # Redis, API and worker in Docker
+```
+
+The worker does not reload: restart it after changing backend code.
+
+## Change Rules
+
+- Parameterised SQL only.
+- Never return a credential from an endpoint.
+- Add a dependency only with a runtime owner.
+- Every behaviour change ships with a test. Say so when behaviour changes.
+
+## Working Rules
+
+These bias toward caution over speed. For a trivial task, use judgement.
+
+### Think before coding
+
+Don't assume, don't hide confusion, surface tradeoffs.
+
+- State assumptions explicitly; if uncertain, ask.
+- If a request has more than one reading, present them — don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop, name what is confusing, and ask.
+
+### Simplicity first
+
+The minimum code that solves the problem, nothing speculative.
+
+- No features beyond what was asked.
+- No abstraction for single-use code.
+- No flexibility or configurability nobody requested.
+- No error handling for impossible cases.
+- If it is 200 lines and could be 50, rewrite it.
+
+The test: would a senior engineer call this overcomplicated? If yes, simplify.
+
+### Surgical changes
+
+Touch only what you must; clean up only your own mess.
+
+- Don't "improve" adjacent code, comments or formatting.
+- Don't refactor what isn't broken.
+- Match the surrounding style, even where you would do it differently.
+- Unrelated dead code gets mentioned, not deleted.
+- Remove the imports, variables and functions YOUR change orphaned — and only those.
+
+The test: every changed line traces directly to the request.
+
+### Goal-driven execution
+
+Define success, then loop until it is verified.
+
+- "Add validation" → write tests for invalid input, then make them pass.
+- "Fix the bug" → write a test that reproduces it, then make it pass.
+- "Refactor X" → tests pass before and after.
+
+For multi-step work, state the plan as steps with their checks:
+
+```
+1. [step] → verify: [check]
+2. [step] → verify: [check]
+```
+
+Strong criteria let the work run independently; "make it work" needs constant
+clarification. These rules are working if diffs carry fewer unnecessary changes,
+fewer rewrites follow from overcomplication, and the clarifying question comes
+before the implementation rather than after the mistake.

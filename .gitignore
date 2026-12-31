@@ -1,0 +1,33 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# IDE/editor
+.vscode/
+.idea/
+
+# Local environment/config (the example is tracked)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# Local tool config
+.claude
+
+# Runtime state: the database (it holds secrets) and the downloaded market data
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3

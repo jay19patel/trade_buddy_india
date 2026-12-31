@@ -1,0 +1,14 @@
+# Local development only, layered on docker-compose.yml by `make docker`: the code is mounted and the API
+# restarts when a file changes. The worker does not: `docker compose restart worker`. A plain
+# `docker compose up -d`, what a server runs, leaves this out.
+services:
+  backend:
+    volumes:
+      - ./backend/app:/app/app
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"  # file events do not cross a Docker Desktop bind mount reliably
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/app",
+              "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "15", "--no-access-log"]
+  worker:
+    volumes:
+      - ./backend/app:/app/app
