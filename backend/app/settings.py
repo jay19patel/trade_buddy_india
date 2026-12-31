@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from app.core.db import kv_get, kv_set
 from app.errors import SettingsError
 
-SECRET_FIELDS = ("email_smtp_pass",)
+SECRET_FIELDS = ("email_smtp_pass", "fyers_secret")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
 
 
@@ -28,6 +28,16 @@ class Settings(BaseModel):
     email_smtp_user: str = Field("", max_length=200)
     email_smtp_pass: str = Field("", max_length=200)
     daily_report: bool = True  # sent once a day's data is in and the research has run on it
+
+    fyers_app_id: str = Field("", max_length=60)
+    fyers_secret: str = Field("", max_length=200)
+    # Where FYERS sends the browser after a login: what the app was created with there, to the letter.
+    fyers_redirect: str = Field("https://trade.fyers.in/api-login/redirect-uri/index.html", max_length=300, pattern=r"^https?://\S+$")
+
+    @field_validator("fyers_app_id", "fyers_redirect", mode="before")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return str(v).strip()
 
     @field_validator("email_to")
     @classmethod

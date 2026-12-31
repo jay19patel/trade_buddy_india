@@ -4,7 +4,8 @@
 
 TradeBuddy downloads what NSE publishes every day, stores it, and turns it into research on Indian
 stocks, ETFs, and futures and options. It is the first stage of an algorithmic trading system for the
-Indian market; `docs/ROADMAP.md` is the plan and is kept current. **It cannot trade: no broker exists.**
+Indian market; `docs/ROADMAP.md` is the plan and is kept current. **It cannot trade: the
+broker, FYERS, is only read.**
 
 - `backend/`: FastAPI on port 8000, and one Celery worker with its beat. SQLite through SQLModel. Redis
   is only Celery's queue.
@@ -33,6 +34,8 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
   doing. Rows are kept as dealt; splits are applied on reading. The API writes them, never the worker.
 - `app/options/pricing.py`: payoff, probability, Black-Scholes, implied volatility. Pure.
 - `app/market/indicators.py`: EMA, RSI, ATR, supertrend, MACD, volatility. Pure, on plain lists.
+- `app/brokers/`: `fyers.py` (the only code that talks to FYERS, and it only reads), `account.py` (the daily login,
+  the stored copy of the account, what the pages read), `trips.py` (fills matched into finished trades; pure).
 - `app/brokers/base.py`, `app/strategies/`: the interfaces later stages are written against. Nothing calls
   them yet.
 - `app/core/`: `db.py`, `models.py` (every table), `events.py`, `logstore.py` (warnings and errors kept in
@@ -56,7 +59,9 @@ Enforced by tests (`backend/tests`).
 8. **Gentle.** One request at a time, with a pause. No headers or tricks to get past a refusal.
 9. **Private by default.** Every `/api` route and `/ws` needs the PIN session unless in `PUBLIC_PATHS`.
 10. **Secrets stay in the process.** No endpoint returns one.
-11. **Screens say what they are.** Untested research is labelled so wherever it is shown.
+11. **The broker is read, never dealt with.** No code path places, changes or cancels an order until the roadmap's
+    loss limits and stop-everything switch exist. A login needs the `state` this app made; a rate limit stops the asking.
+12. **Screens say what they are.** Untested research is labelled so wherever it is shown.
 
 ## Extension Points
 

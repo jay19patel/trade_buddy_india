@@ -1,5 +1,5 @@
 """Database tables. SQLite through SQLModel. The Celery worker writes market data and research; the
-API writes settings, sessions, read marks and holdings."""
+API writes settings, sessions, read marks and holdings. Both write what the broker says."""
 
 from __future__ import annotations
 
@@ -197,6 +197,50 @@ class Holding(SQLModel, table=True):
     exit_price: float | None = None
     exit_day: date | None = None
     charges: float = 0
+
+
+# -- what the broker says -------------------------------------------------------------------------
+
+
+class BrokerOrder(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    exchange_id: str = Field("", index=True)
+    at: float = Field(index=True)
+    symbol: str
+    side: str  # buy | sell
+    qty: float
+    filled: float
+    status: str = Field(index=True)  # filled | cancelled | rejected | pending | transit | expired
+    type: str = ""
+    product: str = ""
+    limit_price: float | None = None
+    stop_price: float | None = None
+    price: float | None = None  # the average it filled at
+    tag: str = ""
+    message: str = ""
+
+
+class BrokerTrade(SQLModel, table=True):
+    """One fill, as the exchange made it."""
+
+    id: str = Field(primary_key=True)
+    at: float = Field(index=True)
+    order_id: str
+    symbol: str
+    side: str
+    qty: float
+    price: float
+    value: float
+    segment: int
+    product: str = ""
+    tag: str = ""
+
+
+class BrokerCharge(SQLModel, table=True):
+    """Everything paid on one day's trades: brokerage, STT, GST, stamp duty and the rest."""
+
+    day: date = Field(primary_key=True)
+    total: float
 
 
 # -- what the research made of it -----------------------------------------------------------------

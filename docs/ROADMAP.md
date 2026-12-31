@@ -36,16 +36,17 @@ Nothing here has been tested on the past, and that decides whether any later sta
 Done: deposits and holdings entered by hand, a share of every deposit for each of ETFs, long term, short term, swing, intraday and
 options, risk limits per trade, stock and industry, and a list of what needs doing.
 
-- Import from a broker's statement instead of typing.
+- Fill it from the FYERS account instead of typing: each holding needs its bucket chosen once.
 - The evening email carries the "what to do" list.
 - Shares and limits set from stage 1's results; today they are rules of thumb.
 
 ## 5. A broker
 
-- One Indian broker behind `backend/app/brokers/base.py`. Not chosen yet: Zerodha, Upstox, Dhan, Angel One
-  and Fyers all have APIs; compare price, data feed and order types.
-- SEBI's rules on retail algorithmic trading (registration, static IP, order rate) decide what is allowed.
-  Read the current circulars before writing this.
+FYERS. Done: its account is read (balance, positions, holdings, orders, trades, charges) and every finished
+trade is analysed by day, hour, strategy, market and stock.
+
+- Orders, behind `backend/app/brokers/base.py`. FYERS takes them only from its one "trading app" per user, called from
+  a registered static IP, under SEBI's rules on retail algorithmic trading: read the current ones first.
 - Orders by hand first, then automatic; loss limits and a stop-everything switch before either.
 
 ## 6. Options

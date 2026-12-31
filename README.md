@@ -3,7 +3,8 @@
 Research on the Indian market, on the way to algorithmic trading in it. Every day it downloads what NSE
 publishes, stores it, and turns it into screens for stocks, ETFs, and futures and options.
 
-It does not trade: there is no broker in it yet. What comes next, and in what order, is in
+It reads your FYERS account (balance, positions, orders, trades) but does not trade: nothing in it can
+place an order. What comes next, and in what order, is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 - **backend/**: FastAPI (the API) and a Celery worker (the daily jobs). SQLite, Redis as the queue.
@@ -28,7 +29,11 @@ keeps it current while the worker runs.
 
 | Page | What it answers |
 |---|---|
+| Dashboard | The balance, today's positions, what needs doing, and the month's calendar, on one page |
 | Portfolio | How much is available for ETFs, long term, short term, swing, intraday and options, and what needs doing today, this week, this month |
+| Positions | What does FYERS say I hold: open and closed today, and the shares in demat |
+| Orders | Every FYERS order and what became of it |
+| Performance | Where do I make and lose money? By day, weekday, hour, strategy, market, side and stock |
 | Market | How did the market close? Indices, breadth, sectors, FII and DII flows, large deals |
 | Stocks | What is worth looking at? Four screens: intraday, swing, short term, long term; and every stock |
 | ETFs | Which ETF follows what, which is the most traded, and how each has done |
@@ -40,8 +45,25 @@ keeps it current while the worker runs.
 data is the P/E, so the long-term screen says nothing about debt, growth or cash flow.
 
 **The portfolio is entered by hand.** Every amount you add is split between the buckets by your percentages;
-trades are priced at the last close, and no broker is connected. Its split and risk
+trades are priced at the last close, and nothing is copied into it from FYERS. Its split and risk
 limits are rules of thumb, and all of them can be changed or ignored.
+
+## Connecting FYERS
+
+1. At [myapi.fyers.in](https://myapi.fyers.in/dashboard) create a **non-trading app**. FYERS gives it your
+   account's data and refuses it orders, so it needs no static IP. As its redirect URL use this dashboard's
+   own `http://localhost:3000/settings` if FYERS accepts it, else the one FYERS suggests.
+2. On **Settings → FYERS** save the App ID, the App Secret and the same redirect URL.
+3. Press **Log in to FYERS**. With the dashboard's own URL that is all; with FYERS' page, paste back the
+   address it ended on. FYERS ends every login at 6:30 in the morning, so this is once a day.
+
+After a login the past is read: this financial year and the two before it. Each evening at 19:30 adds the
+day. The App Secret and the day's token are in the database, unencrypted and never returned by the API: keep
+`backend/data/` to yourself.
+
+A finished trade is one closing order matched against the oldest shares or contracts open. Its strategy is
+the tag you gave the order, else how long it was held. Commodity and currency trades use the value FYERS
+reports. For tax, use FYERS' own reports.
 
 ## The data
 

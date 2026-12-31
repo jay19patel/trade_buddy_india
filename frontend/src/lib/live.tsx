@@ -25,7 +25,9 @@ const REFRESH: Record<string, string[]> = {
   DataReady: ["/research", "/holdings", "/system", "/notifications"],
   ResearchRebuilt: ["/research", "/holdings", "/system"],
   JobFailed: ["/system", "/notifications"],
-  SettingsChanged: ["/settings", "/system"],
+  SettingsChanged: ["/settings", "/system", "/broker"],
+  BrokerConnected: ["/broker"],
+  BrokerSynced: ["/broker", "/system"],
 };
 
 async function wsUrl(): Promise<string> {

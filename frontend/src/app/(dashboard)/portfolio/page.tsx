@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { CloseDialog, contractName, LevelsDialog, MoneyDialog, SplitDialog, TradeDialog } from "@/components/portfolio/dialogs";
 import { Change } from "@/components/shared/change";
+import { Money } from "@/components/shared/money";
 import { PageHeader } from "@/components/shared/page";
 import { Stat } from "@/components/shared/stat";
 import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
@@ -34,10 +35,6 @@ const ROUTINE = [
 ];
 
 type Open = { what: "money" | "split" } | { what: "trade"; bucket: BucketName } | { what: "close" | "levels"; position: OpenPosition } | null;
-
-function Money({ value }: { value: number | null }) {
-  return <span className={cn("num font-medium", pnlClass(value))}>{value !== null && value > 0 ? "+" : ""}{rupees(value)}</span>;
-}
 
 function BucketCard({ b, onAdd }: { b: Bucket; onAdd: () => void }) {
   const over = b.value > b.budget + 0.5;
@@ -253,7 +250,7 @@ export default function PortfolioPage() {
           ))}
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">You enter the trades: no broker is connected. Prices are NSE&apos;s last close, not live. The split and the limits are rules of thumb, not advice, and the screens are not backtested.</p>
+      <p className="text-xs text-muted-foreground">You enter these trades by hand; what FYERS holds is on the Positions page. Prices are NSE&apos;s last close, not live. The split and the limits are rules of thumb, not advice, and the screens are not backtested.</p>
       {data && open?.what === "money" && <MoneyDialog data={data} onClose={close} onSaved={saved} />}
       {data && open?.what === "split" && <SplitDialog data={data} onClose={close} onSaved={saved} />}
       {data && open?.what === "trade" && <TradeDialog data={data} start={open.bucket} onClose={close} onSaved={saved} />}

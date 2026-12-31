@@ -5,6 +5,7 @@ import { useSWRConfig } from "swr";
 import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 
+import { FyersTab } from "@/components/broker/connect";
 import { FormContext, type FormState } from "@/components/settings/fields";
 import { NotifyTab, SecurityTab } from "@/components/settings/sections";
 import { PageHeader } from "@/components/shared/page";
@@ -16,10 +17,11 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import type { SettingsResponse } from "@/lib/types";
 
-const SECRETS = ["email_smtp_pass"];
+const SECRETS = ["email_smtp_pass", "fyers_secret"];
 
 const TABS = [
   { value: "notifications", label: "Notifications" },
+  { value: "fyers", label: "FYERS" },
   { value: "security", label: "Security" },
 ];
 
@@ -43,7 +45,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const fromHash = () => {
-      const hash = window.location.hash.slice(1);
+      // FYERS sends the browser back here with its code after a login.
+      const hash = window.location.search.includes("auth_code=") ? "fyers" : window.location.hash.slice(1);
       if (TABS.some((t) => t.value === hash)) setTab(hash);
     };
     fromHash();
@@ -129,6 +132,9 @@ export default function SettingsPage() {
               <CardContent className="p-5">
                 <TabsContent value="notifications">
                   <NotifyTab />
+                </TabsContent>
+                <TabsContent value="fyers">
+                  <FyersTab />
                 </TabsContent>
                 <TabsContent value="security" id="security">
                   <SecurityTab />

@@ -16,6 +16,18 @@ export function rupees(v: N): string {
   return absent(v) ? "—" : `${v <= -0.5 ? "−" : ""}₹${num(Math.abs(v), 0)}`;
 }
 
+/** Rupees made or lost: "+₹1,200", "−₹300". */
+export function signedRupees(v: N): string {
+  return `${!absent(v) && v >= 0.5 ? "+" : ""}${rupees(v)}`;
+}
+
+/** A length of time in seconds: "45m", "3h 10m", "2d 4h". */
+export function duration(seconds: N): string {
+  if (absent(seconds)) return "—";
+  const m = Math.round(seconds / 60), h = Math.floor(m / 60);
+  return m < 60 ? `${m}m` : h < 48 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
 /** An amount already in crore: "₹1,234 cr", with decimals only while it is small. */
 export function crore(v: N): string {
   return absent(v) ? "—" : `${v < 0 ? "−" : ""}₹${num(Math.abs(v), Math.abs(v) < 10 ? 2 : 0)} cr`;

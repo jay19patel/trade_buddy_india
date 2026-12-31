@@ -274,6 +274,97 @@ export interface Portfolio {
   todo: { when: "today" | "week" | "month"; tone: "loss" | "warn" | "info"; text: string }[];
 }
 
+/** What FYERS says about the account. Everything but `connected` can be from an earlier login. */
+export interface Broker {
+  configured: boolean;
+  connected: boolean;
+  until: number | null;
+  at: number | null;
+  error: string;
+  funds: { total: number; used: number; available: number } | null;
+  positions: BrokerPosition[];
+  holdings: { symbol: string; name: string; exchange: string; qty: number; cost: number; last: number; invested: number; value: number; pnl: number }[];
+  history: string | null;
+}
+
+export interface BrokerPosition {
+  symbol: string;
+  name: string;
+  stock: string | null;
+  kind: HoldingKind;
+  exchange: string;
+  product: string;
+  side: "long" | "short" | "closed";
+  qty: number;
+  bought: number;
+  sold: number;
+  entry: Num;
+  last: number;
+  realised: number;
+  unrealised: number;
+  pnl: number;
+}
+
+export interface BrokerOrder {
+  id: string;
+  at: number;
+  symbol: string;
+  name: string;
+  exchange: string;
+  side: "buy" | "sell";
+  qty: number;
+  filled: number;
+  status: string;
+  type: string;
+  product: string;
+  limit_price: Num;
+  stop_price: Num;
+  price: Num;
+  tag: string;
+  message: string;
+}
+
+export interface BrokerOrderPage {
+  rows: BrokerOrder[];
+  total: number;
+  page: number;
+  pages: number;
+  size: number;
+}
+
+/** One finished trade, after its charges. */
+export interface Trade {
+  id: string;
+  source: "fyers" | "hand";
+  strategy: string;
+  strategy_label: string;
+  symbol: string;
+  name: string;
+  market: string;
+  side: "long" | "short";
+  qty: number;
+  entry: number;
+  exit: number;
+  opened: string;
+  day: string;
+  /** When it closed, in seconds; `hour` and `held` are null where only the day is known. */
+  at: number;
+  hour: Num;
+  held: Num;
+  pnl: number;
+  ret: Num;
+  charges: number;
+  expired: boolean;
+}
+
+export interface Trades {
+  trades: Trade[];
+  unmatched: number;
+  unsettled: number;
+  charged_to: string | null;
+  today: string;
+}
+
 export interface AppNotification {
   id: number;
   ts: number;

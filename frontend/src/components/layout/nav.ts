@@ -1,4 +1,4 @@
-import { Activity, Bell, CandlestickChart, Coins, LineChart, PieChart, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Bell, CalendarDays, CandlestickChart, Coins, Layers, LayoutDashboard, LineChart, PieChart, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -12,7 +12,13 @@ export interface NavItem {
 export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "My money",
-    items: [{ href: "/portfolio", label: "Portfolio", icon: Wallet, tint: "bg-[#5856d6]" }],
+    items: [
+      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, tint: "bg-[#007aff]" },
+      { href: "/portfolio", label: "Portfolio", icon: Wallet, tint: "bg-[#5856d6]" },
+      { href: "/positions", label: "Positions", icon: Layers, tint: "bg-[#34c759]" },
+      { href: "/orders", label: "Orders", icon: ReceiptText, tint: "bg-[#ff9500]" },
+      { href: "/performance", label: "Performance", icon: CalendarDays, tint: "bg-[#af52de]" },
+    ],
   },
   {
     group: "Research",

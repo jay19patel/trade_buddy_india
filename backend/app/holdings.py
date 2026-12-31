@@ -259,7 +259,7 @@ def _view(h: Holding, m: Mark) -> dict[str, Any]:
 # -- the page -------------------------------------------------------------------------------------------
 
 
-def _name(p: dict[str, Any]) -> str:
+def contract_name(p: dict[str, Any]) -> str:
     if p["kind"] == "share":
         return p["symbol"]
     strike = "" if p["kind"] == "future" else f" {p['strike']:g}"
@@ -276,7 +276,7 @@ def _todo(rows: list[dict[str, Any]], marks: dict[int, Mark], buckets: list[dict
     if day_loss <= -total * DAY_LOSS / 100:
         say("today", "loss", f"Intraday and options lost ₹{-day_loss:,.0f} today, past the {DAY_LOSS:g}% limit. No more trades today.")
     for p in rows:
-        name, bucket, m, buy = _name(p), BUCKETS[p["bucket"]], marks[p["id"]], p["side"] == "buy"
+        name, bucket, m, buy = contract_name(p), BUCKETS[p["bucket"]], marks[p["id"]], p["side"] == "buy"
         if p["expiry"] and p["expiry"] < now:
             say("today", "loss", f"{name} has expired. Close it here at what it settled for.")
             continue
@@ -313,6 +313,12 @@ def _todo(rows: list[dict[str, Any]], marks: dict[int, Mark], buckets: list[dict
             if 100 * value / total > limit:
                 say("week", "warn", f"{name} alone is {100 * value / total:.0f}% of your money. Keep it under {limit:g}%.")
     return [x for _, x in sorted(out, key=lambda x: x[0])]
+
+
+def closed() -> list[dict[str, Any]]:
+    """Every finished position, with what it made."""
+    with session() as s:
+        return [_view(h, Mark()) for h in s.exec(select(Holding).where(col(Holding.exit_price).is_not(None))).all()]
 
 
 def overview() -> dict[str, Any]:

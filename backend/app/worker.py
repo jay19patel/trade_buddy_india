@@ -21,6 +21,7 @@ from celery.signals import worker_init
 from sqlmodel import col, delete, select
 
 from app import settings
+from app.brokers import account
 from app.config import get_config
 from app.core import logstore
 from app.core.db import init_db, kv_get, kv_set, maintain, session
@@ -60,6 +61,8 @@ JOBS = {
                      crontab(minute="45", hour="18,20,22", app=celery)),
     "nse.backfill": Job(f"Download the last {BACKFILL_DAYS} days", "by hand, once"),
     "research.rebuild": Job("Rebuild the research from the stored data", "after each download"),
+    "broker.history": Job("Read past orders, trades and charges from FYERS", "19:30 every day, and after each login",
+                          crontab(minute="30", hour="19", app=celery)),
     "maintenance": Job("Prune old events, compact the database", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
 }
 celery.conf.beat_schedule = {name: {"task": name, "schedule": job.crontab} for name, job in JOBS.items() if job.crontab} | {
@@ -148,6 +151,15 @@ def backfill() -> None:
 @celery.task(name="research.rebuild")
 def rebuild() -> None:
     record("research.rebuild", lambda _: _rebuild())
+
+
+@celery.task(name="broker.history")
+def broker_history() -> None:
+    def run(progress: Callable[[str], None]) -> str:
+        result = account.sync_history(progress)
+        publish("BrokerSynced", f"FYERS: {result}")
+        return result
+    record("broker.history", run)
 
 
 @celery.task(name="maintenance")
