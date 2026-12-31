@@ -7,7 +7,7 @@ import pytest
 from sqlmodel import select
 
 from app.core.db import session
-from app.core.models import EquityDay, Fetch, IndexDay, Metric, Security
+from app.core.models import EquityDay, Fetch, IndexDay, Metric, ParticipantDay, Security
 from app.errors import NotFound, Refused
 from app.research import compute, portfolio, report, screens, views
 from app.research.compute import beta, drawdown
@@ -135,6 +135,18 @@ def test_the_most_traded_etf_of_each_index_is_marked() -> None:
 def test_what_price_and_open_interest_say_together() -> None:
     assert views.buildup(1, 5) == "long buildup" and views.buildup(-1, 5) == "short buildup"
     assert views.buildup(1, -5) == "short covering" and views.buildup(-1, -5) == "long unwinding" and views.buildup(None, 5) == ""
+
+
+def test_who_is_long_index_futures_by_day_and_absent_when_nothing_is_held() -> None:
+    def held(day: date, who: str, long: int, short: int) -> ParticipantDay:
+        return ParticipantDay(day=day, who=who, fut_index_long=long, fut_index_short=short, fut_stock_long=0, fut_stock_short=0,
+                              call_index_long=0, call_index_short=0, put_index_long=0, put_index_short=0)
+    seed("UP", rising(30))
+    before = LAST - timedelta(days=1)
+    with session() as s:
+        s.add_all([held(LAST, "FII", 1, 3), held(before, "FII", 1, 1), held(LAST, "DII", 0, 0)])
+        s.commit()
+    assert views.market()["participant_history"] == [{"day": before, "FII": 50.0}, {"day": LAST, "FII": 25.0, "DII": None}]
 
 
 def test_the_market_page_and_the_report_work_with_no_data_and_with_a_little() -> None:

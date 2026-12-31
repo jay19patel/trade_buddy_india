@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 from functools import lru_cache
 from typing import Any
@@ -60,6 +61,15 @@ def _index(name: str, rows: list[IndexDay]) -> dict[str, Any]:
     }
 
 
+def _long_shares(rows: Sequence[ParticipantDay]) -> list[dict[str, Any]]:
+    """Each group's longs as a percentage of its open index futures, one entry per day."""
+    out: dict[date, dict[str, Any]] = {}
+    for r in rows:
+        held = r.fut_index_long + r.fut_index_short
+        out.setdefault(r.day, {"day": r.day})[r.who] = round(100 * r.fut_index_long / held, 1) if held else None
+    return list(out.values())
+
+
 def market() -> dict[str, Any]:
     day = last_trading_day()
     if day is None:
@@ -77,6 +87,7 @@ def market() -> dict[str, Any]:
         with_200 = count(col(Metric.sma200).is_not(None))
         flows = s.exec(select(CashFlow).order_by(col(CashFlow.day).desc()).limit(20)).all()
         held = s.exec(select(ParticipantDay).order_by(col(ParticipantDay.day).desc()).limit(4)).all()
+        held_history = s.exec(select(ParticipantDay).where(ParticipantDay.day >= day - timedelta(days=HISTORY_DAYS)).order_by(col(ParticipantDay.day))).all()
         deal_day = s.exec(select(func.max(Deal.day))).one()
         deals = s.exec(select(Deal).where(Deal.day == deal_day).order_by((col(Deal.qty) * col(Deal.price)).desc()).limit(12)).all() if deal_day else []
         return {
@@ -90,6 +101,7 @@ def market() -> dict[str, Any]:
             },
             "gainers": movers(col(Metric.change_1d).desc()), "losers": movers(col(Metric.change_1d)),
             "cash_flows": [f.model_dump() for f in flows], "participants": [p.model_dump() for p in held],
+            "participant_history": _long_shares(held_history),
             "deals": [d.model_dump() for d in deals],
         }
 

@@ -113,6 +113,8 @@ export interface MarketData {
   losers: Mover[];
   cash_flows: { day: string; who: string; buy_cr: number; sell_cr: number; net_cr: number }[];
   participants: Participant[];
+  /** Longs as a percentage of open index futures, oldest day first. */
+  participant_history: ({ day: string } & Partial<Record<"FII" | "DII" | "Pro" | "Client", Num>>)[];
   deals: Deal[];
 }
 

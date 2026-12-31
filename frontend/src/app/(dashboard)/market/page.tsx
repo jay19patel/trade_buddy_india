@@ -3,6 +3,8 @@
 import Link from "next/link";
 
 import { Deals } from "@/components/research/deals";
+import { Breadth, CashBars, LongShare, PositionHeatmap, PositionTrend } from "@/components/research/flows";
+import { heat } from "@/components/research/heat";
 import { IndexChart } from "@/components/research/index-chart";
 import { NoData } from "@/components/research/no-data";
 import { Change } from "@/components/shared/change";
@@ -11,9 +13,9 @@ import { Stat } from "@/components/shared/stat";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { crore, day, num, pct, pnlClass, price } from "@/lib/format";
+import { crore, day, num, pct, pnlClass, price, signedPct } from "@/lib/format";
 import { useApi } from "@/lib/live";
-import type { Market, MarketData, Mover } from "@/lib/types";
+import type { IndexRow, Market, MarketData, Mover } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Movers({ title, rows }: { title: string; rows: Mover[] }) {
@@ -50,6 +52,9 @@ function Movers({ title, rows }: { title: string; rows: Mover[] }) {
 
 function Body({ m }: { m: MarketData }) {
   const b = m.breadth;
+  // Each column has its own scale: a year's moves would wash out a day's.
+  const moves = (s: IndexRow) => [s.change_pct, s.ret_1w, s.ret_1m, s.ret_3m, s.ret_1y];
+  const largest = [0, 1, 2, 3, 4].map((i) => Math.max(...m.sectors.map((s) => Math.abs(moves(s)[i] ?? 0))));
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -76,6 +81,7 @@ function Body({ m }: { m: MarketData }) {
         <Stat label="Above their 200-day average" value={pct(b.above_200d_pct, 0)} hint="more than half is a healthy market" />
         <Stat label="At a 52-week high" value={num(b.at_high, 0)} hint="within 1% of it" />
       </div>
+      <Breadth b={b} />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Movers title="Biggest gainers" rows={m.gainers} />
@@ -86,22 +92,22 @@ function Body({ m }: { m: MarketData }) {
         <Card>
           <CardHeader>
             <CardTitle>Sectors</CardTitle>
-            <span className="text-xs text-muted-foreground">strongest month first</span>
+            <span className="text-xs text-muted-foreground">strongest month first; deeper colour is a bigger move in its column</span>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Index</TableHead>
-                  {["1D", "1W", "1M", "3M", "1Y", "P/E"].map((h) => <TableHead key={h} className="text-right">{h}</TableHead>)}
+                  {["1D", "1W", "1M", "3M", "1Y", "P/E"].map((h) => <TableHead key={h} className="px-2 text-right">{h}</TableHead>)}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {m.sectors.map((s) => (
                   <TableRow key={s.name}>
                     <TableCell className="font-medium">{s.name.replace("Nifty ", "")}</TableCell>
-                    {[s.change_pct, s.ret_1w, s.ret_1m, s.ret_3m, s.ret_1y].map((v, i) => <TableCell key={i} className="text-right"><Change value={v} /></TableCell>)}
-                    <TableCell className="num text-right">{num(s.pe, 1)}</TableCell>
+                    {moves(s).map((v, i) => <TableCell key={i} className="num px-2 text-right" style={{ background: heat(v, largest[i]) }}>{signedPct(v, 1)}</TableCell>)}
+                    <TableCell className="num px-2 text-right">{num(s.pe, 1)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -117,6 +123,8 @@ function Body({ m }: { m: MarketData }) {
             </CardHeader>
             <CardContent className="p-0">
               {!m.cash_flows.length ? <Empty title="Not downloaded yet" /> : (
+                <>
+                <CashBars flows={m.cash_flows} />
                 <Table>
                   <TableHeader>
                     <TableRow><TableHead>Date</TableHead><TableHead>Who</TableHead><TableHead className="text-right">Bought</TableHead><TableHead className="text-right">Sold</TableHead><TableHead className="text-right">Net</TableHead></TableRow>
@@ -133,6 +141,7 @@ function Body({ m }: { m: MarketData }) {
                     ))}
                   </TableBody>
                 </Table>
+                </>
               )}
             </CardContent>
           </Card>
@@ -147,23 +156,42 @@ function Body({ m }: { m: MarketData }) {
                   <TableRow><TableHead>Who</TableHead><TableHead className="text-right">Long</TableHead><TableHead className="text-right">Short</TableHead><TableHead className="text-right">Long share</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
-                  {m.participants.map((p) => {
-                    const all = p.fut_index_long + p.fut_index_short;
-                    return (
-                      <TableRow key={p.who}>
-                        <TableCell className="font-medium">{p.who}</TableCell>
-                        <TableCell className="num text-right">{num(p.fut_index_long, 0)}</TableCell>
-                        <TableCell className="num text-right">{num(p.fut_index_short, 0)}</TableCell>
-                        <TableCell className="num text-right">{all ? pct((100 * p.fut_index_long) / all, 0) : "—"}</TableCell>
-                      </TableRow>
-                    );
-                  })}
+                  {m.participants.map((p) => (
+                    <TableRow key={p.who}>
+                      <TableCell className="font-medium">{p.who}</TableCell>
+                      <TableCell className="num text-right">{num(p.fut_index_long, 0)}</TableCell>
+                      <TableCell className="num text-right">{num(p.fut_index_short, 0)}</TableCell>
+                      <TableCell className="num text-right"><LongShare long={p.fut_index_long} short={p.fut_index_short} /></TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
             </CardContent>
           </Card>
         </div>
       </div>
+
+      {m.participants.length > 0 && (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Index futures: who is long, over time</CardTitle>
+              <span className="text-xs text-muted-foreground">above the dashed 50% line, more long than short</span>
+            </CardHeader>
+            <CardContent><PositionTrend history={m.participant_history} /></CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Long share by contract</CardTitle>
+              <span className="text-xs text-muted-foreground">indigo: mostly long, orange: mostly short</span>
+            </CardHeader>
+            <CardContent className="p-0">
+              <PositionHeatmap rows={m.participants} />
+              <p className="px-5 py-4 text-xs text-muted-foreground">Long futures or calls gain when the market rises. Long puts gain when it falls, so read that column the other way round.</p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {m.deals.length > 0 && (
         <Card>
