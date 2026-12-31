@@ -40,7 +40,7 @@ keeps it current while the worker runs.
 data is the P/E, so the long-term screen says nothing about debt, growth or cash flow.
 
 **The portfolio is entered by hand.** Every amount you add is split between the buckets by your percentages;
-are priced at the last close, and no broker is connected. Its split and risk
+trades are priced at the last close, and no broker is connected. Its split and risk
 limits are rules of thumb, and all of them can be changed or ignored.
 
 ## The data
