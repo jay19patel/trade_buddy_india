@@ -11,6 +11,23 @@ aur kyun. Jo plan tum approve karte ho, sirf wahi chalta hai.
 - **backend/**: FastAPI (API), Celery worker (roz ke jobs), aur trader (live price dekhkar trade karta hai). SQLite aur Redis.
 - **frontend/**: Next.js 16, TypeScript, Tailwind, shadcn/ui.
 
+## User guide (PDF)
+
+**[Open the TradeBuddy User Guide (PDF)](docs/TradeBuddy-User-Guide.pdf)**: setup, the daily routine and every page, with screenshots.
+
+### How to use it, in short
+
+1. **Start:** run `make docker`, then `cd frontend && npm run dev`. Open http://localhost:3000 and enter your PIN (`AUTH_PIN` in `.env` until you change it).
+2. **First time only:** on **Data & system**, run "Download the last 400 days" (about 20 minutes). Set your capital and risk in **Settings → Trading**. Then run
+   "Replay the strategies on past prices", and after it "Make the next day's ideas and drafts again".
+3. **Every evening, after 18:30:** read the **Daily Report**, then open **Trade Plan** and approve, edit or reject each plan. A draft never trades by itself.
+4. **Every trading morning:** log in to FYERS in **Settings → FYERS**. Live prices come from there, in PAPER mode too.
+5. **During market hours:** watch **Live Monitor**. **STOP EVERYTHING** stops new trades at once.
+6. **After the close:** check **Performance** and write a note in the **Journal**.
+7. **Stop:** run `docker compose stop`, and press Ctrl + C where the dashboard runs.
+
+Trades are on paper by default: the money is pretend and no order goes to the broker.
+
 ## Setup (pehli baar)
 
 Chahiye: Python 3.13 aur [uv](https://docs.astral.sh/uv/), Node 20.9+, aur Redis port 6379 par
@@ -100,7 +117,7 @@ overnight position ka stop roz subah app hi lagata hai. Isliye market ke time ap
 | Journal | Har band trade apne aap aata hai. Tum note aur galti likhte ho. Hafte ka review: kaunsa rule chala, galtiyan kitne ki padi |
 | Watchlist | Jin stocks par nazar rakhni hai, price alert ke saath. Alert ek baar aata hai |
 | News | Companies ne NSE ko jo bataya, NSE ke apne summary me. Har ghante padha jaata hai, 30 din rakha jaata hai |
-| PDF Reports | Saari PDF ek list me: dekho, download karo, ya "Email bhejo" |
+| PDF Reports | Saari PDF ek list me: dekho, download karo, ya "Send email" |
 | Performance | Paper aur asli results alag, plan vs actual, aur FYERS account ke saare trades |
 | Dashboard, Portfolio, Positions, Orders | Tumhara paisa aur FYERS account |
 | Market, Stocks, ETFs, Options, Diversify | Research. Sectors ka score Stocks → Sectors me hai |
@@ -113,14 +130,14 @@ Trading capital (Settings) aur Portfolio page ka paisa alag hain: Portfolio tum 
 
 Settings → Notifications me To, SMTP host, port, user aur password bharo. Gmail ke liye: host `smtp.gmail.com`, port `587`, user tumhara
 Gmail, aur password ki jagah [App Password](https://myaccount.google.com/apppasswords) (normal password nahi chalta). Phir PDF Reports page par
-"Email bhejo" dabao. PDF apne aap email nahi hoti, sirf button dabane par. Daily PDF shaam ke data ke saath banti hai, weekly Saturday 09:00 par.
+"Send email" dabao. PDF apne aap email nahi hoti, sirf button dabane par. Daily PDF shaam ke data ke saath banti hai, weekly Saturday 09:00 par.
 
 ## Dikkat aaye to
 
 | Dikkat | Kya karein |
 |---|---|
-| "Data not available" ya "Data purana hai" | Data & system me dekho kaunsi file nahi aayi. Worker chal raha hai? "Download the day's NSE data" chalao |
-| "Trader nahi chal raha" | `make dev-trader`. Server par: `docker compose logs trader` |
+| "Data not available" ya "The data is old" | Data & system me dekho kaunsi file nahi aayi. Worker chal raha hai? "Download the day's NSE data" chalao |
+| "The trader is not running" | `make dev-trader`. Server par: `docker compose logs trader` |
 | "no live prices" | FYERS login khatam. Settings → FYERS se dobara login karo |
 | Koi plan nahi bana | Mood weak hai, koi setup pass nahi hua, ya rule backtest me loss me hai. Ideas page par reason likha hai |
 | Plan SKIPPED hua | Trade Plan me History kholo. Aam reason: gap up, price zone se bahar, loss limit |
