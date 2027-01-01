@@ -5,12 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 
-import { ALL_NAV, isActive, NAV } from "@/components/layout/nav";
+import { isActive, NAV, PRIMARY_TABS } from "@/components/layout/nav";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
-
-const PRIMARY_TABS = ALL_NAV.slice(0, 4);
 
 /** The phone's tab bar: the four pages used most, and every other page in a sheet that slides up. */
 export function BottomNav() {

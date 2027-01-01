@@ -12,6 +12,7 @@ import { Empty, LoadError, Loading } from "@/components/shared/states";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago, num, pnlClass, price, rupees, signedRupees } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const sum = (v: number[]) => v.reduce((a, x) => a + x, 0);
 
@@ -32,7 +33,8 @@ export default function PositionsPage() {
       )}
       {b && b.at !== null && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3", b.funds ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
+            {b.funds && <Stat label="Available in FYERS" value={rupees(b.funds.available)} hint={`${rupees(b.funds.used)} in use of ${rupees(b.funds.total)}`} />}
             <Stat label="Positions, profit and loss" value={signedRupees(today)} valueClass={pnlClass(today)} hint="before charges" />
             <Stat label="Booked today" value={signedRupees(sum(b.positions.map((p) => p.realised)))} hint={`${closed.length} closed`} />
             <Stat label="Still open" value={signedRupees(sum(open.map((p) => p.unrealised)))} hint={`${open.length} open`} />

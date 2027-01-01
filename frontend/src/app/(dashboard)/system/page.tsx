@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page";
 import { LoadError, Loading, Notice } from "@/components/shared/states";
 import { EventLog } from "@/components/system/event-log";
+import { JobQueueCard, useQueue } from "@/components/system/job-queue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +22,8 @@ const SAYS: Record<DatasetStatus["status"], string> = { ok: "in", error: "failed
 
 export default function SystemPage() {
   const { data, error, isLoading, mutate } = useApi<SystemStatus>("/system/status", { refreshInterval: 10_000 });
+  const { data: queue, mutate: readQueue } = useQueue();
+  const waiting = new Set(queue?.waiting.map((w) => w.job));
   const [queued, setQueued] = useState<string | null>(null);
 
   const run = async (job: JobStatus) => {
@@ -28,7 +31,7 @@ export default function SystemPage() {
     try {
       await api(`/system/jobs/${job.id}/run`, "POST");
       toast.success(`Queued: ${job.label}`);
-      await mutate();
+      await Promise.all([mutate(), readQueue()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -43,14 +46,15 @@ export default function SystemPage() {
       {isLoading && !data && <Loading rows={8} />}
       {data && (
         <>
-          {!data.worker.up && <Notice tone="loss">The Celery worker is not answering, so nothing is downloaded. {data.worker.error || "Start it with make dev-worker."}</Notice>}
+          {!data.worker.up && <Notice tone="loss">A Celery worker is not answering, so its jobs wait. {data.worker.error}</Notice>}
           {!data.trader.up && <Notice tone="warn">The trader is not running{data.trader.at ? `: last seen ${ago(data.trader.at)}` : ""}. No plan is entered or sold until you start it with make dev-trader.</Notice>}
           {data.trader.up && data.trader.trouble && <Notice tone="loss">The trader has a problem: {data.trader.trouble}</Notice>}
+          <JobQueueCard />
           <Card>
             <CardHeader>
-              <CardTitle><Cpu className="size-4 text-slate-400" /> Jobs</CardTitle>
+              <CardTitle><Cpu className="size-4 text-slate-400" /> All jobs</CardTitle>
               <span className="flex gap-1.5">
-                <Badge variant={data.worker.up ? "profit" : "loss"}>{data.worker.up ? "Celery worker up" : "worker down"}</Badge>
+                <Badge variant={data.worker.up ? "profit" : "loss"}>{data.worker.up ? "workers up" : "worker down"}</Badge>
                 <Badge variant={data.trader.up ? "profit" : "warn"}>{data.trader.up ? "trader up" : "trader down"}</Badge>
               </span>
             </CardHeader>
@@ -68,8 +72,8 @@ export default function SystemPage() {
                       </TableCell>
                       <TableCell className="text-muted-foreground">{until(j.next_run)}</TableCell>
                       <TableCell className="text-right">
-                        <Button size="xs" variant="outline" onClick={() => run(j)} disabled={j.running || queued === j.id || !data.worker.up}>
-                          {j.running || queued === j.id ? <Loader2 className="animate-spin" /> : <Play />} Run
+                        <Button size="xs" variant="outline" onClick={() => run(j)} disabled={j.running || waiting.has(j.id) || queued === j.id || !data.worker.up}>
+                          {j.running || queued === j.id ? <Loader2 className="animate-spin" /> : <Play />} {j.running ? "Running" : waiting.has(j.id) ? "Waiting" : "Run"}
                         </Button>
                       </TableCell>
                     </TableRow>

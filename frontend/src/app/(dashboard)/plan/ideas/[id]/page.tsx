@@ -28,7 +28,7 @@ export default function IdeaPage({ params }: { params: Promise<{ id: string }> }
   const bars = useMemo(() => i?.bars.slice(-130) ?? [], [i]);
   return (
     <>
-      <Link href="/ideas" className="text-[13px] text-primary">← Ideas</Link>
+      <Link href={i ? `/plan?ideas=${i.horizon}` : "/plan"} className="text-[13px] text-primary">← Trade Plan</Link>
       <LoadError error={error} />
       {isLoading && !i && <Loading rows={8} />}
       {i && (

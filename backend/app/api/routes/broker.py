@@ -9,7 +9,7 @@ from kombu.exceptions import OperationalError
 from pydantic import BaseModel, Field
 
 from app import worker
-from app.brokers import account, demo
+from app.brokers import account, demo, fyers
 from app.core.events import publish
 
 router = APIRouter(prefix="/broker", tags=["broker"])
@@ -23,6 +23,11 @@ class Address(BaseModel):
 def overview() -> dict[str, Any]:
     error = account.refresh()
     return account.status() | {"error": error}
+
+
+@router.get("/ip")
+def ip() -> dict[str, str]:
+    return {"ip": fyers.public_ip()}
 
 
 @router.post("/login")

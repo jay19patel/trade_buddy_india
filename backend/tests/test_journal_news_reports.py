@@ -188,6 +188,15 @@ def test_a_subject_has_a_weight(subject: str, weight: int) -> None:
     assert news.weigh(subject) == weight
 
 
+def test_news_is_read_a_page_at_a_time_and_none_is_lost(web: TestClient) -> None:
+    put(*[News(id=str(n), symbol="A", at=at("10:00").timestamp(), subject="x", weight=1) for n in range(45)])  # one second: the order must still hold
+    got = [web.get(f"/api/news?whose=all&page={p}").json() for p in (1, 2, 3)]
+    assert [len(g["rows"]) for g in got] == [20, 20, 5] and got[0]["total"] == 45 and got[0]["pages"] == 3
+    assert len({n["id"] for g in got for n in g["rows"]}) == 45
+    assert web.get("/api/news?whose=all&page=99").json()["page"] == 3  # past the end is the last one
+    assert web.get("/api/news?whose=all&q=none").json()["rows"] == []
+
+
 def test_old_news_is_pruned() -> None:
     put(News(id="old", symbol="A", at=time.time() - 31 * 86_400, subject="x", weight=1), News(id="new", symbol="A", at=time.time(), subject="x", weight=1))
     worker.maintenance()

@@ -22,15 +22,15 @@ const SILENT_MS = 15_000;
 
 // Which cached reads each event makes stale.
 const REFRESH: Record<string, string[]> = {
-  DataReady: ["/research", "/trade", "/watch", "/holdings", "/system", "/notifications", "/calendar"],
-  ResearchRebuilt: ["/research", "/watch", "/holdings", "/system", "/calendar"],
+  DataReady: ["/research", "/trade", "/holdings", "/system", "/notifications", "/calendar"],
+  ResearchRebuilt: ["/research", "/holdings", "/system", "/calendar"],
   DataLate: ["/system", "/notifications"],
   DataDoubts: ["/notifications"],
   CalendarChanged: ["/calendar"],
   JobFailed: ["/system", "/notifications"],
   SettingsChanged: ["/settings", "/reports", "/system", "/broker", "/trade"],
   PlanChanged: ["/trade", "/system"],
-  TradeAlert: ["/trade", "/settings", "/notifications", "/watch"],
+  TradeAlert: ["/trade", "/settings", "/notifications"],
   NewsRead: ["/news", "/system"],
   ReportReady: ["/reports", "/system"],
   BrokerConnected: ["/broker"],

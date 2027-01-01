@@ -1,4 +1,4 @@
-import { Activity, Bell, BookOpen, ClipboardCheck, Eye, FileText, Megaphone, Lightbulb, Newspaper, Radio, CalendarDays, CandlestickChart, Coins, Layers, LayoutDashboard, LineChart, PieChart, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Bell, BookOpen, CalendarDays, CandlestickChart, ClipboardCheck, Coins, FileText, Layers, LineChart, Megaphone, PieChart, Radio, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -8,29 +8,29 @@ export interface NavItem {
   tint: string;
 }
 
-// The phone's tab bar shows the first four.
+// In the order of a day: trade, check the money, review. Research and the rest come after.
 export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Trading",
     items: [
-      { href: "/report", label: "Daily Report", icon: Newspaper, tint: "bg-[#007aff]" },
-      { href: "/ideas", label: "Ideas", icon: Lightbulb, tint: "bg-[#ff9500]" },
       { href: "/plan", label: "Trade Plan", icon: ClipboardCheck, tint: "bg-[#34c759]" },
       { href: "/monitor", label: "Live Monitor", icon: Radio, tint: "bg-[#ff2d55]" },
-      { href: "/journal", label: "Journal", icon: BookOpen, tint: "bg-[#af52de]" },
-      { href: "/watchlist", label: "Watchlist", icon: Eye, tint: "bg-[#5856d6]" },
-      { href: "/news", label: "News", icon: Megaphone, tint: "bg-[#30b0c7]" },
-      { href: "/pdf", label: "PDF Reports", icon: FileText, tint: "bg-[#ff3b30]" },
     ],
   },
   {
     group: "My money",
     items: [
-      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, tint: "bg-[#007aff]" },
       { href: "/portfolio", label: "Portfolio", icon: Wallet, tint: "bg-[#5856d6]" },
       { href: "/positions", label: "Positions", icon: Layers, tint: "bg-[#34c759]" },
       { href: "/orders", label: "Orders", icon: ReceiptText, tint: "bg-[#ff9500]" },
+    ],
+  },
+  {
+    group: "Review",
+    items: [
       { href: "/performance", label: "Performance", icon: CalendarDays, tint: "bg-[#af52de]" },
+      { href: "/journal", label: "Journal", icon: BookOpen, tint: "bg-[#007aff]" },
+      { href: "/pdf", label: "PDF Reports", icon: FileText, tint: "bg-[#ff3b30]" },
     ],
   },
   {
@@ -40,6 +40,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/stocks", label: "Stocks", icon: CandlestickChart, tint: "bg-[#007aff]" },
       { href: "/etfs", label: "ETFs", icon: Coins, tint: "bg-[#ff9500]" },
       { href: "/options", label: "Options", icon: Sigma, tint: "bg-[#af52de]" },
+      { href: "/news", label: "News", icon: Megaphone, tint: "bg-[#5856d6]" },
       { href: "/diversify", label: "Diversify", icon: PieChart, tint: "bg-[#30b0c7]" },
     ],
   },
@@ -54,5 +55,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
 ];
 
 export const ALL_NAV = NAV.flatMap((g) => g.items);
+
+// The phone's tab bar.
+export const PRIMARY_TABS = ALL_NAV.filter((n) => ["/plan", "/monitor", "/portfolio", "/stocks"].includes(n.href));
 
 export const isActive = (pathname: string, href: string) => pathname.startsWith(href);

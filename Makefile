@@ -1,17 +1,21 @@
-.PHONY: help migration demo dev dev-backend dev-worker dev-trader dev-frontend docker docker-logs docker-down install test lint fmt typecheck check clean
+.PHONY: help migration demo dev dev-backend dev-worker dev-quick dev-trader dev-frontend docker docker-logs docker-down install test lint fmt typecheck check clean
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
 
-dev:  ## Backend (:8000), Celery worker, trader and dashboard (:3000); needs Redis on :6379
-	$(MAKE) -j4 dev-backend dev-worker dev-trader dev-frontend
+dev:  ## Backend (:8000), both Celery workers, trader and dashboard (:3000); needs Redis on :6379
+	$(MAKE) -j5 dev-backend dev-worker dev-quick dev-trader dev-frontend
 
 dev-backend:  ## Backend only, with hot reload
 	cd backend && ../.venv/bin/python -m uvicorn app.main:app --reload
 
-dev-worker:  ## Celery worker with its schedule (restart it after a code change)
+dev-worker:  ## The data worker, one job at a time, with the schedule (restart it after a code change)
 	mkdir -p backend/data
-	cd backend && ../.venv/bin/celery -A app.worker worker --beat -s data/celerybeat-schedule --loglevel INFO
+	cd backend && ../.venv/bin/celery -A app.worker worker --beat -s data/celerybeat-schedule -Q tradebuddy -n data@%h --concurrency 1 --loglevel INFO
+
+dev-quick:  ## The quick worker: three jobs at a time that need nothing of the data ones (restart it after a code change)
+	mkdir -p backend/data
+	cd backend && ../.venv/bin/celery -A app.worker worker -Q quick -n quick@%h --concurrency 3 --loglevel INFO
 
 dev-trader:  ## The trader: watches prices and deals, on paper unless you changed the mode (restart it after a code change)
 	mkdir -p backend/data

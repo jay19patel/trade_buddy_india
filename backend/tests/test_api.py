@@ -165,6 +165,17 @@ def test_a_job_is_not_queued_for_a_worker_that_is_not_there(client: TestClient) 
     assert client.post("/api/system/jobs/nope/run").status_code == 404
 
 
+def test_a_job_already_waiting_is_not_queued_twice(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    login(client)
+    sent: list[str] = []
+    monkeypatch.setattr(system, "_worker", lambda: {"up": True, "error": ""})
+    monkeypatch.setattr(system.worker, "waiting", lambda: ["news"])
+    monkeypatch.setattr(system.worker.celery, "send_task", sent.append)
+    assert client.post("/api/system/jobs/news/run").status_code == 409
+    assert client.post("/api/system/jobs/backtest/run").status_code == 200
+    assert sent == ["backtest"]
+
+
 def test_the_calendar_is_edited_and_a_bad_time_is_refused(client: TestClient) -> None:
     login(client)
     assert client.get("/api/calendar").json()["next_trading_day"]

@@ -21,7 +21,7 @@ tbapis.njtechstudio.in = nginx :443 (Let's Encrypt) ──► engine 127.0.0.1:8
 |---|---|---|
 | Dashboard | Vercel, project root `frontend/` | built and served by Vercel |
 | Code | `/home/ubuntu/Projects/Celery-Strategies-Analysis` (branch `main`) | a git checkout |
-| Backend, worker, trader, Redis | four Docker containers | `docker compose up -d` (production: no code mount, no reload) |
+| Backend, two workers, trader, Redis | five Docker containers | `docker compose up -d` (production: no code mount, no reload) |
 | Database | Docker volume `celery-strategies-analysis_tradebuddy-data`, at `/data` in the container | survives rebuilds |
 | Web server | nginx, `/etc/nginx/conf.d/tbapis.njtechstudio.in.conf` | systemd `nginx` |
 | Certificates | `/etc/letsencrypt/live/tbapis.njtechstudio.in/` | certbot, renewed by `certbot.timer` |
@@ -175,7 +175,7 @@ address registered as its static IP; a PIN of your own; `LIVE_TRADING=true` in `
 | Engine health | `curl -s localhost:8000/api/health` |
 | Engine logs | `docker compose logs -f backend` (JSON lines; WARNING and ERROR are also on the System page) |
 | nginx logs | `/var/log/nginx/access.log`, `/var/log/nginx/error.log` |
-| Restart | `docker compose restart backend worker trader` |
+| Restart | `docker compose restart backend worker quick trader` |
 | Nothing new is downloaded | `docker compose logs --tail 100 worker`, and the jobs on the Data & system page |
 | Nothing is entered or sold | `docker compose logs --tail 100 trader`, and the notices on the Live Monitor |
 | Change nginx | edit the `.conf`, then `sudo nginx -t && sudo systemctl reload nginx` |

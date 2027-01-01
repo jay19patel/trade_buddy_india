@@ -4,6 +4,7 @@ NSE's own summary of each filing; nothing is added to them."""
 from __future__ import annotations
 
 import json
+import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -28,6 +29,8 @@ ROUTINE = (
 )
 LIVE = ("DRAFT", "APPROVED", "ARMED", "TRIGGERED", "ORDER_PLACED", "OPEN")
 
+_turn = threading.Lock()  # the hourly job and the morning check store the same rows
+
 
 def weigh(subject: str) -> int:
     s = subject.lower()
@@ -50,22 +53,26 @@ def update(since: date | None = None) -> str:
         )
         for r in json.loads(raw)
     ]
-    with session() as s:
+    with _turn, session() as s:
         for n in rows:
             s.merge(n)
         s.commit()
     return f"{len(rows)} announcements since {since:%d %b}"
 
 
-def find(since: float, symbols: set[str] | None = None, least: int = 0, q: str = "", limit: int | None = None) -> list[News]:
-    """Newest first; `symbols` None is every company."""
+def _matching(since: float, symbols: set[str] | None, least: int, q: str) -> Any:
     query = select(News).where(News.at >= since, News.weight >= least)
     if symbols is not None:
         query = query.where(col(News.symbol).in_(symbols))
     if q:
         query = query.where(col(News.symbol).icontains(q, autoescape=True) | col(News.name).icontains(q, autoescape=True))
+    return query.order_by(col(News.at).desc(), col(News.id).desc())  # many share a second: the id keeps the pages apart
+
+
+def find(since: float, symbols: set[str] | None = None, least: int = 0, q: str = "", limit: int | None = None) -> list[News]:
+    """Newest first; `symbols` None is every company."""
     with session() as s:
-        return list(s.exec(query.order_by(col(News.at).desc()).limit(limit)).all())
+        return list(s.exec(_matching(since, symbols, least, q).limit(limit)).all())
 
 
 def mine() -> set[str]:
@@ -77,9 +84,18 @@ def mine() -> set[str]:
         }
 
 
-def page(whose: str, least: int, q: str, days: int) -> dict[str, Any]:
+def page(whose: str, least: int, q: str, days: int, page: int, size: int) -> dict[str, Any]:
     with session() as s:
         symbols = None if whose == "all" else mine() if whose == "mine" else set(s.exec(select(IndexMember.symbol).where(IndexMember.index_name == UNIVERSE)).all())
         newest = s.exec(select(func.max(News.at))).one()
     start = datetime.combine(calendar.today() - timedelta(days=days - 1), datetime.min.time(), IST).timestamp()
-    return {"rows": [n.model_dump() for n in find(start, symbols, least, q, 200)], "newest": newest, "companies": None if symbols is None else len(symbols)}
+    query = _matching(start, symbols, least, q)
+    with session() as s:
+        total = s.exec(select(func.count()).select_from(query.order_by(None).subquery())).one()
+        pages = max(1, -(-total // size))
+        page = min(max(page, 1), pages)
+        rows = s.exec(query.offset((page - 1) * size).limit(size)).all()
+    return {
+        "rows": [n.model_dump() for n in rows], "total": total, "page": page, "pages": pages, "size": size,
+        "newest": newest, "companies": None if symbols is None else len(symbols),
+    }

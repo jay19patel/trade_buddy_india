@@ -1,14 +1,19 @@
 """The Celery app: every scheduled job, and the worker that runs them.
 
-    celery -A app.worker worker --beat --concurrency 1
+    celery -A app.worker worker --beat -Q tradebuddy -n data@%h --concurrency 1
+    celery -A app.worker worker -Q quick -n quick@%h --concurrency 3
 
-One worker with one process: jobs run one after another, so nothing downloads twice and the database
-has one writer of market data. Every run is recorded (`JobRun`) for the System page.
+Two workers. `data` runs one job after another, as each needs what the last one stored: nothing downloads
+twice and the database has one writer of market data. `quick` runs the jobs that stand alone, three at a
+time, so that a long download or backtest does not hold up the morning check. Every run is recorded
+(`JobRun`) for the System page.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,6 +24,7 @@ from typing import Any
 from celery import Celery
 from celery.schedules import crontab
 from celery.signals import worker_init
+from redis import Redis, RedisError
 from sqlmodel import col, delete, select
 
 from app import morning, news, plans, reports, settings, watch
@@ -40,15 +46,18 @@ BACKFILL_DAYS = 400  # what the research reads
 HISTORY_DAYS = 1100  # what a backtest of a year-long holding needs
 EVENT_DAYS = NEWS_DAYS = 30
 RUN_DAYS = 90
+RECENT_RUNS = 15  # finished runs the System page lists
 LATE = clock(22, 0)  # a trading day's files that are not in by now are told of
 # What the day's news and report stand on. The F&O and participants' files are waited for, but hold nothing up.
 ESSENTIAL = ("prices", "adjusted_closes", "indices")
 
 log = logging.getLogger(__name__)
 
+DATA, QUICK = "tradebuddy", "quick"  # the queues, one to a worker
+
 celery = Celery("tradebuddy", broker=get_config().redis_url)
 celery.conf.update(
-    timezone="Asia/Kolkata", task_ignore_result=True, task_default_queue="tradebuddy", worker_prefetch_multiplier=1,
+    timezone="Asia/Kolkata", task_ignore_result=True, task_default_queue=DATA, worker_prefetch_multiplier=1,
     # A thread, not a child process: on macOS the child took a job and never ran it.
     worker_pool="threads", worker_concurrency=1,
     broker_connection_retry_on_startup=True, worker_hijack_root_logger=False,
@@ -62,6 +71,7 @@ class Job:
     label: str
     schedule: str
     crontab: crontab | None = None  # None: only by hand
+    quick: bool = False  # needs nothing of the data jobs, and may run beside them
 
 
 # NSE posts the day's files between about 18:00 and 20:00 and corrects some later. From 18:30 only what is
@@ -69,21 +79,23 @@ class Job:
 JOBS = {
     "nse.daily": Job("Download the day's NSE data and rebuild the research", "every 15 minutes from 18:30 to 22:00 until the day is in, then 22:45 and 07:15",
                      crontab(minute="45", hour="22", app=celery)),
-    "nse.pre_open": Job("Download the pre-open auction's prices", "09:12, Monday to Friday", crontab(minute="12", hour="9", day_of_week="mon-fri", app=celery)),
+    "nse.pre_open": Job("Download the pre-open auction's prices", "09:12, Monday to Friday", crontab(minute="12", hour="9", day_of_week="mon-fri", app=celery), quick=True),
     "nse.backfill": Job(f"Download the last {BACKFILL_DAYS} days", "by hand, once"),
     "nse.history": Job(f"Download the prices of the last {HISTORY_DAYS} days, for the backtest", "by hand, once, in the evening or at a weekend: about an hour"),
     "research.rebuild": Job("Rebuild the research from the stored data", "after each download"),
     "broker.history": Job("Read past orders, trades and charges from FYERS", "19:30 every day, and after each login",
-                          crontab(minute="30", hour="19", app=celery)),
+                          crontab(minute="30", hour="19", app=celery), quick=True),
     "plan.rebuild": Job("Make the next day's ideas and drafts again", "after each new day's data; by hand after changing a limit"),
     "plan.morning": Job("Check the plan, the login, the prices and the news before the market opens", "08:45, Monday to Friday",
-                        crontab(minute="45", hour="8", day_of_week="mon-fri", app=celery)),
-    "news": Job("Read the companies' announcements from NSE", "every hour from 07:35 to 22:35", crontab(minute="35", hour="7-22", app=celery)),
+                        crontab(minute="45", hour="8", day_of_week="mon-fri", app=celery), quick=True),
+    "news": Job("Read the companies' announcements from NSE", "every hour from 07:35 to 22:35", crontab(minute="35", hour="7-22", app=celery), quick=True),
     "report.daily": Job("Make the day's report as a PDF", "after each new day's data; by hand for a fresh one"),
-    "report.weekly": Job("Make this week's review as a PDF", "09:00 on Saturday; by hand for a fresh one", crontab(minute="0", hour="9", day_of_week="sat", app=celery)),
+    "report.weekly": Job("Make this week's review as a PDF", "09:00 on Saturday; by hand for a fresh one", crontab(minute="0", hour="9", day_of_week="sat", app=celery), quick=True),
     "backtest": Job("Replay the strategies on past prices", "10:00 on Sunday; intraday ones only while logged in to FYERS", crontab(minute="0", hour="10", day_of_week="sun", app=celery)),
     "maintenance": Job("Prune old events, compact the database", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
 }
+celery.conf.task_routes = {name: {"queue": QUICK} for name, job in JOBS.items() if job.quick}
+_turn = {name: threading.Lock() for name in JOBS}  # a job never runs beside itself
 celery.conf.beat_schedule = {name: {"task": name, "schedule": job.crontab} for name, job in JOBS.items() if job.crontab} | {
     "nse.daily.morning": {"task": "nse.daily", "schedule": crontab(minute="15", hour="7", app=celery)},
 } | {
@@ -102,10 +114,14 @@ def _open(**_: Any) -> None:
 
 
 @worker_init.connect
-def _forget_interrupted(**_: Any) -> None:
-    """A run the last worker died in never ended: say so, or it would show as running for ever."""
+def _forget_interrupted(sender: Any = None, **_: Any) -> None:
+    """A run the last worker died in never ended: say so, or it would show as running for ever. Each worker
+    speaks for its own jobs: the other one's may well be running."""
+    quick = getattr(sender, "hostname", "").startswith(f"{QUICK}@")
     with session() as s:
         for run in s.exec(select(JobRun).where(col(JobRun.ms).is_(None))).all():
+            if (run.job in JOBS and JOBS[run.job].quick) != quick:
+                continue
             run.ms, run.error = 0, "interrupted: the worker stopped during this run"
             s.add(run)
         s.commit()
@@ -113,6 +129,11 @@ def _forget_interrupted(**_: Any) -> None:
 
 def record(job: str, func: Callable[[Callable[[str], None]], str]) -> str:
     """Run a job and keep its outcome. `func` is given a way to say how far it has got."""
+    with _turn[job]:
+        return _record(job, func)
+
+
+def _record(job: str, func: Callable[[Callable[[str], None]], str]) -> str:
     started = time.time()
     with session() as s:
         run = JobRun(job=job, started_at=started)
@@ -337,6 +358,36 @@ def next_run(name: str) -> float | None:
         entry["schedule"].remaining_estimate(celery.now()) for entry in celery.conf.beat_schedule.values() if entry["task"] == name
     ]
     return time.time() + min(due).total_seconds() if due else None
+
+
+def waiting() -> list[str]:
+    """The jobs handed over and not begun, the next one first, from where Celery keeps them in Redis."""
+    with Redis.from_url(get_config().redis_url, socket_connect_timeout=3, socket_timeout=3) as r:
+        taken = [json.loads(m)[0] for m in r.hvals("unacked")]  # fetched by the worker, waiting for the running job to end
+        queued = [json.loads(m) for q in (QUICK, DATA) for m in reversed(r.lrange(q, 0, -1))]  # new ones are put in front
+    return [m["headers"]["task"] for m in taken + queued]
+
+
+def label(name: str) -> str:
+    return JOBS[name].label if name in JOBS else name  # a job since removed still has its runs
+
+
+def queue() -> dict[str, Any]:
+    """What is running, what waits behind it, and how the latest runs ended."""
+    with session() as s:
+        running = s.exec(select(JobRun).where(col(JobRun.ms).is_(None)).order_by(col(JobRun.id))).all()
+        recent = s.exec(select(JobRun).where(col(JobRun.ms).is_not(None)).order_by(col(JobRun.id).desc()).limit(RECENT_RUNS)).all()
+        out: dict[str, Any] = {k: [r.model_dump() | {"label": label(r.job)} for r in rows] for k, rows in (("running", running), ("recent", recent))}
+    try:
+        return out | {"waiting": [{"job": name, "label": label(name)} for name in waiting()], "error": ""}
+    except RedisError as exc:
+        return out | {"waiting": [], "error": f"The waiting jobs cannot be read: {type(exc).__name__}"}
+
+
+def down() -> list[str]:
+    """The workers that do not answer, asked over the queue itself."""
+    up = {name.partition("@")[0] for reply in celery.control.ping(timeout=1.0) for name in reply}
+    return [name for name in ("data", QUICK) if name not in up]
 
 
 def status() -> list[dict[str, Any]]:

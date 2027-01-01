@@ -10,7 +10,6 @@ import { Change } from "@/components/shared/change";
 import { PageHeader } from "@/components/shared/page";
 import { KV } from "@/components/shared/stat";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
-import { WatchButton } from "@/components/trade/watch-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { compact, crore, day, num, pct, price } from "@/lib/format";
@@ -33,7 +32,6 @@ export default function SecurityPage() {
             <span className="num text-[22px] font-bold">₹{price(m.close)}</span>
             <Change value={m.change_1d} className="text-[15px]" />
             {m.surveillance && <Badge variant="warn">{m.surveillance}</Badge>}
-            <WatchButton symbol={symbol} />
           </>
         )}
       />

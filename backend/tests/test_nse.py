@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import httpx
@@ -246,3 +248,18 @@ def test_a_large_stock_without_a_price_or_with_a_wild_one_is_told() -> None:
         s.add_all([Metric(symbol=x, day=DAY, kind="stock", name=x, close=1, change_1d=c) for x, c in (("X", 1), ("WILD", -40), ("SMALL", 90))])
         s.commit()
     assert validate.doubts(DAY) == ["No price today: GONE", "Moved 25% or more, check for a corporate action: WILD -40%"]
+
+
+def test_two_jobs_reading_nse_take_turns() -> None:
+    inside, most = [], []
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.02)
+        inside.pop()
+        return httpx.Response(200, content=b"x")
+    clients = [NseClient(httpx.MockTransport(answer), pause=0) for _ in range(3)]
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda c: [c.get("https://nse") for _ in range(4)], clients))
+    assert most == [1] * 12

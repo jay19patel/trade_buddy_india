@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlmodel import select
@@ -46,6 +49,71 @@ def test_a_run_the_last_worker_died_in_does_not_run_for_ever() -> None:
     worker._forget_interrupted()
     job = next(j for j in worker.status() if j["id"] == "nse.backfill")
     assert not job["running"] and "interrupted" in job["last_error"]
+
+
+class FakeRedis:
+    """Celery's two keys: new messages are put in front of the list, and one is already with the worker."""
+
+    def __enter__(self) -> FakeRedis:
+        return self
+
+    def __exit__(self, *_: object) -> None: ...
+
+    def hvals(self, _: str) -> list[str]:
+        return [json.dumps([{"headers": {"task": "research.rebuild"}}, "", "tradebuddy"])]
+
+    def lrange(self, queue: str, *_: object) -> list[str]:
+        return [json.dumps({"headers": {"task": t}}) for t in {worker.DATA: ("backtest", "plan.rebuild"), worker.QUICK: ("news",)}[queue]]
+
+
+def test_the_queue_says_what_runs_what_waits_and_how_it_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(worker.Redis, "from_url", lambda *_, **__: FakeRedis())
+    with session() as s:
+        s.add_all([JobRun(job="nse.daily", started_at=1, ms=5, result="done"), JobRun(job="gone", started_at=2, ms=5, error="x"),
+                   JobRun(job="nse.history", started_at=3, result="560 of 1100 days")])
+        s.commit()
+    q = worker.queue()
+    assert [(r["job"], r["result"]) for r in q["running"]] == [("nse.history", "560 of 1100 days")]
+    assert [w["job"] for w in q["waiting"]] == ["research.rebuild", "news", "plan.rebuild", "backtest"]  # the next one first
+    assert [(r["job"], r["label"]) for r in q["recent"]] == [("gone", "gone"), ("nse.daily", worker.JOBS["nse.daily"].label)]
+
+
+def test_without_redis_the_queue_still_shows_the_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(*_: object, **__: object) -> None:
+        raise worker.RedisError
+    monkeypatch.setattr(worker.Redis, "from_url", down)
+    q = worker.queue()
+    assert q["waiting"] == [] and q["error"]
+
+
+def test_each_worker_forgets_only_its_own_runs() -> None:
+    with session() as s:
+        s.add_all([JobRun(job="nse.history", started_at=1), JobRun(job="news", started_at=1)])
+        s.commit()
+    worker._forget_interrupted(SimpleNamespace(hostname="quick@here"))
+    with session() as s:
+        assert s.exec(select(JobRun.job).where(JobRun.ms == None)).all() == ["nse.history"]  # noqa: E711
+
+
+def test_jobs_that_build_on_each_other_share_the_queue_that_runs_one_at_a_time() -> None:
+    def queue(job: str) -> str:
+        return worker.celery.amqp.router.route({}, job)["queue"].name
+    assert {queue(j) for j in ("nse.daily", "nse.backfill", "nse.history", "research.rebuild", "plan.rebuild", "report.daily", "backtest", "maintenance")} == {"tradebuddy"}
+    assert {queue(j) for j in ("nse.pre_open", "plan.morning", "news", "broker.history", "report.weekly")} == {"quick"}
+
+
+def test_a_job_never_runs_beside_itself() -> None:
+    inside, most = [], []
+
+    def work(_: object) -> str:
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.05)
+        inside.pop()
+        return "ok"
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda _: worker.record("news", work), range(3)))
+    assert most == [1, 1, 1]
 
 
 def test_what_was_read_is_researched_even_when_one_file_failed(monkeypatch: pytest.MonkeyPatch) -> None:

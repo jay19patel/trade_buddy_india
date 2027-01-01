@@ -7,7 +7,7 @@ stocks, ETFs, and futures and options. From that it makes ideas and a trade plan
 and enters and leaves what the owner approved. `docs/ROADMAP.md` is the plan and is kept current. **Trades are
 on paper by default; a real order needs `LIVE_TRADING=true`, a mode chosen with typed words, and an approved plan.**
 
-- `backend/`: FastAPI on port 8000, one Celery worker with its beat, and one trader process. SQLite through SQLModel. Redis
+- `backend/`: FastAPI on port 8000, two Celery workers (`data` with the beat, `quick`), and one trader process. SQLite through SQLModel. Redis
   is only Celery's queue.
 - `frontend/`: Next.js 16 (App Router, TypeScript), Tailwind v4, shadcn/ui, SWR, recharts,
   lightweight-charts. Port 3000; it proxies `/api` to the backend, and the live WebSocket connects to
@@ -68,8 +68,9 @@ Enforced by tests (`backend/tests`).
    where the price file's previous close is not the last one stored (a consolidation during a suspension).
 6. **Absent over wrong.** Too little history gives None and a dash, never a number; a stock without a
    number a screen needs does not pass it.
-7. **One worker, one trader, one process each.** The worker is the one writer of market data, the trader of orders.
-8. **Gentle.** One request at a time, with a pause. No headers or tricks to get past a refusal.
+7. **One data worker, one quick worker, one trader.** The data worker runs one job at a time and is the one writer of market data, the trader of orders.
+   A job is `quick` only if it needs nothing of the data jobs; three of those run at once, never one beside itself.
+8. **Gentle.** One request at a time to NSE, with a pause, across every process. No headers or tricks to get past a refusal.
 9. **Private by default.** Every `/api` route and `/ws` needs the PIN session unless in `PUBLIC_PATHS`.
 10. **Secrets stay in the process.** No endpoint returns one.
 11. **Orders have one door.** `trader.broker` alone imports `fyers_orders.py`, and never for a paper plan. Every entry passes
@@ -97,12 +98,12 @@ Enforced by tests (`backend/tests`).
 
 ```bash
 make install               # .venv with the backend, npm install for the dashboard
-make dev                   # API :8000, worker, trader, dashboard :3000 (dev-backend / dev-worker / dev-trader / dev-frontend alone)
+make dev                   # API :8000, both workers, trader, dashboard :3000 (dev-backend / dev-worker / dev-quick / dev-trader / dev-frontend alone)
 make check                 # ruff, eslint, tsc, pytest, vitest
 make docker                # Redis, API and worker in Docker
 ```
 
-The worker and the trader do not reload: restart them after changing backend code.
+The workers and the trader do not reload: restart them after changing backend code.
 
 ## Change Rules
 

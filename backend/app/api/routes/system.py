@@ -25,9 +25,10 @@ def health() -> dict[str, Any]:
 
 
 def _worker() -> dict[str, Any]:
-    """Whether a worker answers, asked over the queue itself."""
+    """Whether both workers answer."""
     try:
-        return {"up": bool(worker.celery.control.ping(timeout=1.0)), "error": ""}
+        down = worker.down()
+        return {"up": not down, "error": f"Not running: {' and '.join(down)}. Start both with make dev." if down else ""}
     except (OperationalError, OSError) as exc:
         return {"up": False, "error": f"Redis is not reachable: {type(exc).__name__}"}
 
@@ -39,6 +40,11 @@ def status(request: Request) -> dict[str, Any]:
         "dashboards": request.app.state.hub.clients, "worker": _worker(), "trader": plans.trader(), "jobs": worker.status(), "datasets": views.coverage(),
         "notifications": notifier.enabled(settings.load()),
     }
+
+
+@router.get("/system/queue")
+def queue() -> dict[str, Any]:
+    return worker.queue()
 
 
 @router.get("/system/events")
@@ -59,6 +65,8 @@ def run_job(job_id: str) -> dict[str, Any]:
     if job["running"]:
         raise Refused(f"already running: {job['label']}")
     if not _worker()["up"]:
-        raise Unavailable("the Celery worker is not running: start it with `make dev-worker`")
+        raise Unavailable("a Celery worker is not running: start both with `make dev`")
+    if job_id in worker.waiting():
+        raise Refused(f"already waiting in the queue: {job['label']}")
     worker.celery.send_task(job_id)
     return {"queued": job_id}

@@ -50,7 +50,7 @@ export function useAct() {
       toast.error("Not done", { description: e instanceof Error ? e.message : String(e) });
       return false;
     } finally {
-      await mutate((key) => typeof key === "string" && ["/trade", "/settings", "/watch", "/reports"].some((p) => key.startsWith(p)));
+      await mutate((key) => typeof key === "string" && ["/trade", "/settings", "/reports"].some((p) => key.startsWith(p)));
       setBusy(false);
     }
   };

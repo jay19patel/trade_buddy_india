@@ -13,13 +13,14 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
+from ipaddress import IPv4Address
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.errors import BrokerError, BrokerTimeout
+from app.errors import BrokerError, BrokerTimeout, Unavailable
 
 BASE = "https://api-t1.fyers.in/api/v3"
 DATA = "https://api-t1.fyers.in/data"
@@ -52,9 +53,23 @@ def login_url(app_id: str, redirect: str, state: str) -> str:
     return f"{BASE}/generate-authcode?" + urlencode({"client_id": app_id, "redirect_uri": redirect, "response_type": "code", "state": state})
 
 
+def _ipv4() -> httpx.HTTPTransport:
+    """FYERS takes orders only from the IP registered with it, and a computer's IPv6 address changes by itself."""
+    return httpx.HTTPTransport(local_address="0.0.0.0")  # noqa: S104 - an outgoing connection, nothing listens
+
+
+def public_ip() -> str:
+    """The address FYERS sees this app come from: what is registered there as the static IP."""
+    try:
+        with httpx.Client(timeout=5, transport=_ipv4()) as http:
+            return str(IPv4Address(http.get("https://api.ipify.org").raise_for_status().text.strip()))
+    except (httpx.HTTPError, ValueError) as exc:
+        raise Unavailable(f"the IP address could not be read: {type(exc).__name__}") from exc
+
+
 class Fyers:
     def __init__(self, app_id: str, token: str = "", transport: httpx.BaseTransport | None = None, pause: float = PAUSE_SECONDS) -> None:
-        self._http = httpx.Client(timeout=20, transport=transport, headers={"version": "3"})
+        self._http = httpx.Client(timeout=20, transport=transport or _ipv4(), headers={"version": "3"})
         self._app_id, self._token, self._pause = app_id, token, pause
 
     def __enter__(self) -> Fyers:

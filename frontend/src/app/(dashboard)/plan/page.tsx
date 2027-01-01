@@ -1,13 +1,14 @@
 "use client";
 
-// The plan for the next trading day: nothing in it is traded until the owner approves it.
+// The next trading day on one page: the figures, the plan (nothing in it is traded until the owner approves it), and the ideas it is made from.
 
 import { useState } from "react";
 import { Check, Pencil, X } from "lucide-react";
 
-import { PageHeader } from "@/components/shared/page";
+import { PageHeader, SectionLabel } from "@/components/shared/page";
 import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
-import { KV } from "@/components/shared/stat";
+import { KV, Stat } from "@/components/shared/stat";
+import { IdeasList } from "@/components/trade/ideas-list";
 import { HORIZONS, Status, useAct, when } from "@/components/trade/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { dateTime, day, price, rupees, signedRupees } from "@/lib/format";
 import { useApi } from "@/lib/live";
-import type { Plans, TradePlan } from "@/lib/types";
+import type { Ideas, Plans, TradePlan } from "@/lib/types";
 
 const TRIGGERS = { time: "Time: at a set time", price: "Price: when a level is crossed", combined: "Combined: candle + volume + NIFTY" };
 const NUMBERS = [["low", "Entry zone from"], ["high", "Max entry price"], ["stop", "Stop loss"], ["target", "Target 1"], ["target2", "Target 2"], ["qty", "Quantity"]] as const;
@@ -92,16 +93,38 @@ function PlanCard({ p, onEdit }: { p: TradePlan; onEdit: () => void }) {
   );
 }
 
+const MOOD = { bullish: ["Bullish", "text-profit"], bearish: ["Bearish", "text-loss"], sideways: ["Sideways", "text-warn"] } as const;
+const OVER: TradePlan["status"][] = ["CLOSED", "SKIPPED", "EXPIRED", "CANCELLED", "FAILED"];
+
+/** The day in four figures. Money counts every plan that can still be traded, approved or not. */
+function Figures({ plans, mood }: { plans: TradePlan[]; mood: Ideas["mood"] | undefined }) {
+  const alive = plans.filter((p) => !OVER.includes(p.status));
+  const sum = (of: (p: TradePlan) => number) => alive.reduce((a, p) => a + of(p), 0);
+  const drafts = alive.filter((p) => p.status === "DRAFT").length;
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Stat label="Market mood" value={mood ? MOOD[mood.mood][0] : "—"} valueClass={mood ? MOOD[mood.mood][1] : undefined} hint={mood?.advice} />
+      <Stat label="Waiting for you" value={`${drafts} to approve`} hint={`${alive.length - drafts} approved`} />
+      <Stat label="Money needed" value={rupees(sum((p) => p.qty * p.high))} hint={`if ${alive.length === 1 ? "the plan is" : `all ${alive.length} plans are`} bought`} />
+      <Stat label="If every stop is hit" value={signedRupees(-sum((p) => p.risk_rupees))} valueClass="text-loss" hint={`${signedRupees(sum((p) => p.reward_rupees))} if every target 1 is; before charges`} />
+    </div>
+  );
+}
+
 export default function PlanPage() {
   const { data, error, isLoading } = useApi<Plans>("/trade/plans");
+  const { data: ideas, error: ideasError } = useApi<Ideas>("/trade/ideas");
   const [editing, setEditing] = useState<TradePlan | null>(null);
   return (
     <>
       <PageHeader title="Trade Plan" description={data ? `Trading day: ${day(data.day)}. Only what you approve is traded.` : "The plan for the next trading day"} />
-      <LoadError error={error} />
+      <LoadError error={error ?? ideasError} />
       {isLoading && !data && <Loading rows={6} />}
-      {data && !data.plans.length && <Card><Empty title="No trade">There is no plan for this day: either the market is weak or no setup passed. You can also add one from the Ideas page.</Empty></Card>}
-      <div className="grid gap-4 xl:grid-cols-2">{data?.plans.map((p) => <PlanCard key={p.id} p={p} onEdit={() => setEditing(p)} />)}</div>
+      {data && <Figures plans={data.plans} mood={ideas?.mood} />}
+      {data && <SectionLabel title="Plan" hint="approve, edit or reject each one" />}
+      {data && !data.plans.length && <Card><Empty title="No trade">There is no plan for this day: either the market is weak or no setup passed. You can also add one from the ideas below.</Empty></Card>}
+      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">{data?.plans.map((p) => <PlanCard key={p.id} p={p} onEdit={() => setEditing(p)} />)}</div>
+      {ideas && <IdeasList data={ideas} />}
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit {editing?.symbol}</DialogTitle><DialogDescription>The risk and 1:1.5 limits apply here too. After a change you must approve the plan again.</DialogDescription></DialogHeader>

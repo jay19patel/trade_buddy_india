@@ -19,7 +19,7 @@ from app.brokers.fyers import IST, Fyers, contract
 from app.brokers.trips import Fill, match
 from app.core.db import kv_get, kv_set, session
 from app.core.models import BrokerOrder, BrokerTrade, CorporateAction, EquityDay, FnoDay, Holding
-from app.errors import BrokerError, Refused
+from app.errors import BrokerError, Refused, Unavailable
 
 TODAY = date(2026, 12, 30)  # a Wednesday
 DAY = "30-Dec-2026"
@@ -110,6 +110,17 @@ def test_a_login_is_finished_only_with_the_state_made_for_it_and_only_once(serve
     assert account.status()["connected"]
     with pytest.raises(Refused):
         account.connect("https://trade.fyers.in/done?auth_code=abc&state=")
+
+
+def test_the_ip_to_register_is_an_address_or_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def says(text: str, status: int = 200) -> None:
+        monkeypatch.setattr(fyers, "_ipv4", lambda: httpx.MockTransport(lambda _: httpx.Response(status, text=text)))
+    says("203.0.113.7\n")
+    assert fyers.public_ip() == "203.0.113.7"
+    for text, status in (("<html>busy</html>", 200), ("203.0.113.7", 500)):
+        says(text, status)
+        with pytest.raises(Unavailable):
+            fyers.public_ip()
 
 
 def test_a_login_ends_at_half_past_six() -> None:

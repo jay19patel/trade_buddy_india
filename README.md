@@ -20,10 +20,10 @@ aur kyun. Jo plan tum approve karte ho, sirf wahi chalta hai.
 1. **Start:** run `make docker`, then `cd frontend && npm run dev`. Open http://localhost:3000 and enter your PIN (`AUTH_PIN` in `.env` until you change it).
 2. **First time only:** on **Data & system**, run "Download the last 400 days" (about 20 minutes). Set your capital and risk in **Settings → Trading**. Then run
    "Replay the strategies on past prices", and after it "Make the next day's ideas and drafts again".
-3. **Every evening, after 18:30:** read the **Daily Report**, then open **Trade Plan** and approve, edit or reject each plan. A draft never trades by itself.
+3. **Every evening, after 18:30:** open **Trade Plan** and approve, edit or reject each plan. A draft never trades by itself.
 4. **Every trading morning:** log in to FYERS in **Settings → FYERS**. Live prices come from there, in PAPER mode too.
 5. **During market hours:** watch **Live Monitor**. **STOP EVERYTHING** stops new trades at once.
-6. **After the close:** check **Performance** and write a note in the **Journal**.
+6. **After the close:** check **Performance**, and write a note in the **Journal**.
 7. **Stop:** run `docker compose stop`, and press Ctrl + C where the dashboard runs.
 
 Trades are on paper by default: the money is pretend and no order goes to the broker.
@@ -62,7 +62,7 @@ App Secret aur din ka token database me rehte hain, bina encryption ke. API inhe
 
 | Time | Kya hota hai | Tum kya karo |
 |---|---|---|
-| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report Telegram ya email par | **Daily Report** padho. **Trade Plan** me Approve, Edit ya Reject karo |
+| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report Telegram ya email par | **Trade Plan** me Approve, Edit ya Reject karo |
 | 08:45 | Login, live price, trader aur company news ka check | FYERS login karo. Alert me news ho to plan dobara dekho |
 | 09:15 | Approved plans ARMED hote hain | **Live Monitor** dekho |
 | Din me | Trigger par entry, phir stop, target ya time par exit | SEMI-AUTO me 5 minute ke andar Confirm dabao |
@@ -108,20 +108,20 @@ overnight position ka stop roz subah app hi lagata hai. Isliye market ke time ap
 
 ## Pages
 
+Sidebar din ke hisaab se hai: Trading, My money, Review, Research, Admin. Har section click se khulta aur band hota hai.
+
 | Page | Kaam |
 |---|---|
-| Daily Report | Market mood, top sectors, kal kya karna hai |
-| Ideas | Intraday, Short term, Long term ke setups, chart aur reasons ke saath |
-| Trade Plan | Agle trading day ka plan: approve, edit, reject |
-| Live Monitor | Live price, P&L, confirm, kill switch, mode, audit log |
-| Journal | Har band trade apne aap aata hai. Tum note aur galti likhte ho. Hafte ka review: kaunsa rule chala, galtiyan kitne ki padi |
-| Watchlist | Jin stocks par nazar rakhni hai, price alert ke saath. Alert ek baar aata hai |
 | News | Companies ne NSE ko jo bataya, NSE ke apne summary me. Har ghante padha jaata hai, 30 din rakha jaata hai |
-| PDF Reports | Saari PDF ek list me: dekho, download karo, ya "Send email" |
+| Trade Plan | Agle trading day ka mood, paisa aur risk; plans ko approve, edit, reject; neeche saare ideas. Idea par click karo to chart aur reasons |
+| Live Monitor | Live price, P&L, confirm, kill switch, mode, audit log |
+| Portfolio | Tumhara paisa: kitna dala, kaise banta, har holding, kya karna hai |
+| Positions, Orders | FYERS account: balance, positions, shares, orders |
 | Performance | Paper aur asli results alag, plan vs actual, aur FYERS account ke saare trades |
-| Dashboard, Portfolio, Positions, Orders | Tumhara paisa aur FYERS account |
+| Journal | Har band trade apne aap aata hai. Tum note aur galti likhte ho. Hafte ka review: kaunsa rule chala, galtiyan kitne ki padi |
+| PDF Reports | Saari PDF ek list me: dekho, download karo, ya "Send email" |
 | Market, Stocks, ETFs, Options, Diversify | Research. Sectors ka score Stocks → Sectors me hai |
-| Data & system | Data, jobs, errors. Har job yahan se dobara chala sakte ho |
+| Data & system | Kaunsa job chal raha hai, kaun line me hai, kya poora hua ya fail. Har job yahan se dobara chala sakte ho |
 | Settings | Capital, risk, time, holidays, alerts, FYERS, PIN |
 
 Trading capital (Settings) aur Portfolio page ka paisa alag hain: Portfolio tum haath se bharte ho.
@@ -139,13 +139,12 @@ Gmail, aur password ki jagah [App Password](https://myaccount.google.com/apppass
 | "Data not available" ya "The data is old" | Data & system me dekho kaunsi file nahi aayi. Worker chal raha hai? "Download the day's NSE data" chalao |
 | "The trader is not running" | `make dev-trader`. Server par: `docker compose logs trader` |
 | "no live prices" | FYERS login khatam. Settings → FYERS se dobara login karo |
-| Koi plan nahi bana | Mood weak hai, koi setup pass nahi hua, ya rule backtest me loss me hai. Ideas page par reason likha hai |
+| Koi plan nahi bana | Mood weak hai, koi setup pass nahi hua, ya rule backtest me loss me hai. Trade Plan me Ideas ke neeche reason likha hai |
 | Plan SKIPPED hua | Trade Plan me History kholo. Aam reason: gap up, price zone se bahar, loss limit |
 | "not known whether FYERS took the order" | FYERS app me khud dekho. Ye app wahi order dobara nahi bhejta, sirf dhoondta hai |
 | Plan FAILED, shares abhi bhi hain | FYERS app se khud becho. Ye app us position ko ab nahi dekhta |
 | Setting badli par ideas wahi hain | Data & system me "Make the next day's ideas and drafts again" chalao |
 | "email is not set up" ya "email failed" | Upar "PDF email par bhejna" dekho. Gmail me App Password hi lagta hai |
-| Watchlist ka alert late aaya | Live alert ke liye FYERS login aur trader chahiye. Warna shaam ke data se check hota hai |
 | Redis error | Redis chalu karo, phir `make dev` |
 
 ## Data

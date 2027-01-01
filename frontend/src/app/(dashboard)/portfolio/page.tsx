@@ -220,7 +220,7 @@ export default function PortfolioPage() {
 
   return (
     <>
-      <PageHeader title="Portfolio" description="Your balance, how it is split between ETFs, stocks, intraday and options, and what needs doing."
+      <PageHeader title="Portfolio" description="Your own money: what you added, how it is split between ETFs, stocks, intraday and options, and every holding."
         actions={data && data.deposits.length > 0 && (
           <>
             <Button variant="outline" onClick={() => setOpen({ what: "split" })}><SlidersHorizontal /> Split</Button>

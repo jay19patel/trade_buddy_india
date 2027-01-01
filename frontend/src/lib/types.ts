@@ -466,6 +466,25 @@ export interface JobStatus {
   next_run: number | null;
 }
 
+/** One run of a job; `ms` is null while it runs. */
+export interface JobRun {
+  id: number;
+  job: string;
+  label: string;
+  started_at: number;
+  ms: number | null;
+  result: string;
+  error: string;
+}
+
+export interface JobQueue {
+  running: JobRun[];
+  /** The next one first. */
+  waiting: { job: string; label: string }[];
+  recent: JobRun[];
+  error: string;
+}
+
 export interface DatasetStatus {
   name: string;
   label: string;
@@ -744,25 +763,6 @@ export interface Journal {
   real: JournalPart;
 }
 
-export interface Watched {
-  symbol: string;
-  note: string;
-  above: Num;
-  below: Num;
-  last: Num;
-  last_at: Num;
-  hit: string;
-  hit_at: Num;
-  name: string | null;
-  close: Num;
-  change_1d: Num;
-  ret_1m: Num;
-  rsi: Num;
-  rs: Num;
-  volume_ratio: Num;
-  surveillance: string | null;
-}
-
 export interface CompanyNews {
   id: string;
   symbol: string;
@@ -776,6 +776,10 @@ export interface CompanyNews {
 
 export interface NewsPage {
   rows: CompanyNews[];
+  total: number;
+  page: number;
+  pages: number;
+  size: number;
   newest: Num;
   companies: number | null;
 }

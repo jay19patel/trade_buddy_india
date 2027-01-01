@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSWRConfig } from "swr";
-import { ExternalLink, Loader2, Unplug } from "lucide-react";
+import { Copy, ExternalLink, Loader2, Unplug } from "lucide-react";
 import { toast } from "sonner";
 
 import { FieldGrid, SecretField, Section, TextField, useForm } from "@/components/settings/fields";
@@ -58,6 +58,29 @@ export function BrokerNotice({ b }: { b: Broker | undefined }) {
       {b.configured ? `Today's FYERS login is not done${b.at ? `: these figures are from ${dateTime(b.at)}` : ""}. ` : "FYERS is not connected yet. "}
       <Link href="/settings#fyers" className="font-semibold underline underline-offset-2">{b.configured ? "Log in" : "Connect it"}</Link>
     </Notice>
+  );
+}
+
+/** The address to register as the static IP in the FYERS app. */
+function IpAddress() {
+  const { data, error } = useApi<{ ip: string }>("/broker/ip", { revalidateOnFocus: false });
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(data!.ip);
+      toast.success("IP address copied");
+    } catch {
+      toast.error("Could not copy", { description: "Select the address and copy it by hand." });
+    }
+  };
+  return (
+    <Section title="Your IP address" description="Put this in your FYERS app as the primary static IP. Only real orders need it; paper trading does not.">
+      <div className="flex flex-wrap items-center gap-3">
+        <code className="num select-all rounded-lg bg-secondary px-3 py-1.5 text-[15px] font-semibold">{data?.ip ?? (error ? "Not available" : "…")}</code>
+        <Button size="sm" variant="outline" onClick={copy} disabled={!data}><Copy /> Copy</Button>
+      </div>
+      {error && <p className="text-[12px] text-loss">{error instanceof Error ? error.message : String(error)}</p>}
+      <p className="text-[12px] text-muted-foreground">It belongs to the internet connection of the computer the backend runs on. Home internet often changes it, and FYERS then refuses orders: ask your provider for a static IP.</p>
+    </Section>
   );
 }
 
@@ -125,6 +148,7 @@ export function FyersTab() {
           <TextField name="fyers_redirect" label="Redirect URL" hint={`Exactly as in the app. With ${window.location.origin}/settings there and here, the login finishes by itself.`} />
         </FieldGrid>
       </Section>
+      <IpAddress />
       <Section title="Today's login" description="FYERS ends every login at 6:30 in the morning, so this is once a day.">
         <div className="flex flex-wrap items-center gap-3">
           {b && <Badge variant={b.connected ? "profit" : "default"}>{b.connected ? `connected until ${dateTime(b.until)}` : "not connected"}</Badge>}

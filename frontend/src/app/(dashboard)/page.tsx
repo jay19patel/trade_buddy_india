@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** The home page is the dashboard. */
+/** The app opens on the trade plan: what waits for the owner. */
 export default function Home() {
-  redirect("/dashboard");
+  redirect("/plan");
 }

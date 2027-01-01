@@ -1,10 +1,13 @@
 "use client";
 
+// What the rules found for the next trading day, by horizon. A row opens the idea: its chart, its reasons, and the button that plans it.
+
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { PageHeader } from "@/components/shared/page";
-import { Empty, LoadError, Loading, Notice } from "@/components/shared/states";
+import { SectionLabel } from "@/components/shared/page";
+import { Empty, Notice } from "@/components/shared/states";
 import { HORIZONS } from "@/components/trade/shared";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,7 +16,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { day, num, pct, price, signedPct, signedRupees } from "@/lib/format";
-import { useApi } from "@/lib/live";
 import type { Horizon, Ideas, StrategyRecord } from "@/lib/types";
 
 /** What the past says of a strategy, with nothing claimed that was not tested. */
@@ -30,26 +32,24 @@ function Record({ s }: { s: StrategyRecord }) {
   );
 }
 
-export default function IdeasPage() {
-  const { data, error, isLoading } = useApi<Ideas>("/trade/ideas");
-  const [tab, setTab] = useState<Horizon>("intraday");
+export function IdeasList({ data }: { data: Ideas }) {
+  const router = useRouter(), path = usePathname(), asked = useSearchParams().get("ideas");
+  // In the address, so that coming back from an idea finds the same list.
+  const tab = (asked && asked in HORIZONS ? asked : data.ideas[0]?.horizon ?? "intraday") as Horizon;
   const [q, setQ] = useState("");
   const [sector, setSector] = useState("all");
-  const mine = (data?.ideas ?? []).filter((i) => i.horizon === tab);
+  const mine = data.ideas.filter((i) => i.horizon === tab);
   const rows = mine.filter((i) => (sector === "all" || i.sector === sector) && `${i.symbol} ${i.name}`.toLowerCase().includes(q.toLowerCase()));
-  const refused = Object.entries(data?.refused ?? {});
+  const refused = Object.entries(data.refused);
   return (
     <>
-      <PageHeader title="Ideas" description={data?.for_day ? `For ${day(data.for_day)}, from the data of ${day(data.day)}. Chosen from the NIFTY 500.` : "Setups for the next trading day"} />
-      <Tabs value={tab} onValueChange={(v) => { setTab(v as Horizon); setSector("all"); }}>
-        <TabsList>{Object.entries(HORIZONS).map(([k, label]) => <TabsTrigger key={k} value={k} className="flex-none">{label} {data ? `(${data.ideas.filter((i) => i.horizon === k).length})` : ""}</TabsTrigger>)}</TabsList>
+      <SectionLabel title="Ideas" hint={data.for_day ? `for ${day(data.for_day)}, from the data of ${day(data.day)}, out of the NIFTY 500. Click one to see why.` : "setups for the next trading day"} />
+      <Tabs value={tab} onValueChange={(v) => { setSector("all"); router.replace(`${path}?ideas=${v}`, { scroll: false }); }}>
+        <TabsList>{Object.entries(HORIZONS).map(([k, label]) => <TabsTrigger key={k} value={k} className="flex-none">{label} ({data.ideas.filter((i) => i.horizon === k).length})</TabsTrigger>)}</TabsList>
       </Tabs>
-      <LoadError error={error} />
-      {isLoading && !data && <Loading rows={8} />}
-      {data?.stale && data.day && <Notice tone="loss">These ideas are from old data ({day(data.day)}). Do not trade on them.</Notice>}
+      {data.stale && data.day && <Notice tone="loss">These ideas are from old data ({day(data.day)}). Do not trade on them.</Notice>}
       {tab === "long_term" && <Notice tone="warn"><b>Technical only.</b> The company&apos;s profit, debt and valuation were not checked, so do not treat this as a long-term investment.</Notice>}
-      {data?.strategies.filter((s) => s.horizon === tab).map((s) => <Record key={s.name} s={s} />)}
-      {data && (
+      {data.strategies.filter((s) => s.horizon === tab).map((s) => <Record key={s.name} s={s} />)}
         <div className="flex gap-2">
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search stocks" aria-label="Search stocks" className="max-w-56" />
           <Select value={sector} onValueChange={setSector}>
@@ -57,16 +57,14 @@ export default function IdeasPage() {
             <SelectContent><SelectItem value="all">All sectors</SelectItem>{[...new Set(mine.map((i) => i.sector).filter(Boolean))].sort().map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-      )}
-      {data && (
         <Card className="overflow-hidden"><CardContent className="p-0">
           {!rows.length ? <Empty title={data.day ? "No setup passed" : "Data not available"}>{mine.length ? "Try a different filter." : "The rules were not met. Do not force a trade."}</Empty> : (
             <Table>
               <TableHeader><TableRow><TableHead>Stock</TableHead><TableHead className="text-right">Score</TableHead><TableHead className="text-right">Entry zone</TableHead><TableHead className="text-right">Stop loss</TableHead><TableHead className="text-right">Target 1</TableHead><TableHead className="text-right">RR</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">At target</TableHead><TableHead className="text-right">At stop</TableHead><TableHead>Win rate</TableHead></TableRow></TableHeader>
               <TableBody>
                 {rows.map((i) => (
-                  <TableRow key={i.id}>
-                    <TableCell><Link href={`/ideas/${i.id}`} className="font-medium hover:text-primary">{i.symbol}</Link><div className="max-w-44 truncate text-xs text-muted-foreground">{i.sector || i.name}</div></TableCell>
+                  <TableRow key={i.id} className="cursor-pointer" onClick={() => router.push(`/plan/ideas/${i.id}`)}>
+                    <TableCell><Link href={`/plan/ideas/${i.id}`} onClick={(e) => e.stopPropagation()} className="font-medium hover:text-primary">{i.symbol}</Link><div className="max-w-44 truncate text-xs text-muted-foreground">{i.sector || i.name}</div></TableCell>
                     <TableCell className="num text-right font-semibold">{num(i.score, 0)}</TableCell>
                     <TableCell className="num text-right">{price(i.low)} – {price(i.high)}</TableCell><TableCell className="num text-right">{price(i.stop)}</TableCell><TableCell className="num text-right">{price(i.target)}</TableCell>
                     <TableCell className="num text-right">1:{num((i.target - i.entry) / (i.entry - i.stop), 1)}</TableCell><TableCell className="num text-right">{i.qty}</TableCell>
@@ -78,7 +76,6 @@ export default function IdeasPage() {
             </Table>
           )}
         </CardContent></Card>
-      )}
       {refused.length > 0 && <p className="text-xs text-muted-foreground">Setups found but rejected: {refused.map(([why, n]) => `${why} (${n})`).join(", ")}.</p>}
     </>
   );

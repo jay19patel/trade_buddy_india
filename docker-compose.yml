@@ -1,4 +1,4 @@
-# Redis, the API, the Celery worker and the trader; the dashboard is deployed elsewhere. `docker compose up -d --build`
+# Redis, the API, two Celery workers and the trader; the dashboard is deployed elsewhere. `docker compose up -d --build`
 x-app: &app
   build: ./backend
   restart: unless-stopped
@@ -25,12 +25,19 @@ services:
     ports:
       - "8000:8000"
 
-  # One worker with one process, always: it is the one writer of market data, and its beat the one clock.
+  # One of it with one job at a time, always: it is the one writer of market data, and its beat the one clock.
   worker:
     <<: *app
-    command: ["celery", "-A", "app.worker", "worker", "--beat", "-s", "/data/celerybeat-schedule", "--loglevel", "INFO"]
+    command: ["celery", "-A", "app.worker", "worker", "--beat", "-s", "/data/celerybeat-schedule", "-Q", "tradebuddy", "-n", "data@%h", "--concurrency", "1", "--loglevel", "INFO"]
     healthcheck:
       disable: true  # the image's check asks the API
+
+  # Short jobs that need nothing of the data worker's: a long download does not hold up the morning check.
+  quick:
+    <<: *app
+    command: ["celery", "-A", "app.worker", "worker", "-Q", "quick", "-n", "quick@%h", "--concurrency", "3", "--loglevel", "INFO"]
+    healthcheck:
+      disable: true
 
   # Watches prices and deals. One of it: a second one on the same database stops by itself.
   trader:
