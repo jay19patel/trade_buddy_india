@@ -21,7 +21,7 @@ from app.notify import notifier
 from app.notify.notifier import NotifyError
 from app.research import views
 
-FOOT = "Ye rules par bani research hai, salah nahi. Loss ho sakta hai."
+FOOT = "This is rule-based research, not advice. You can lose money."
 PLAIN = str.maketrans({"₹": "Rs ", "–": "-", "—": "-", "−": "-", "‘": "'", "’": "'", "“": '"', "”": '"', "…": "...", "•": "-"})
 BLUE, GREY = (0, 92, 200), (110, 110, 115)
 
@@ -81,9 +81,9 @@ def _n(v: float | None, form: str = ",.2f") -> str:
 
 def _news(doc: Page, since: float) -> None:
     own = news.find(since, news.mine(), 1, limit=12)
-    doc.head("Meri companies ki news")
+    doc.head("News on my companies")
     if not own:
-        doc._line("Tumhari watchlist, plan aur holdings ki kisi company ki koi khaas news nahi.")
+        doc._line("No notable news on the companies in your watchlist, plans and holdings.")
     for n in own:
         doc._line(f"{n.symbol}: {n.subject} ({datetime.fromtimestamp(n.at, IST):%d %b %H:%M})", 9.5, "B", link=n.url)
         doc._line(n.text[:350] + ("..." if len(n.text) > 350 else ""), 8.5)
@@ -95,17 +95,17 @@ def daily(day: date) -> str:
     if m["day"] != day:
         raise RuntimeError(f"the research is of {m['day']}, not of {day}")
     b = m["breadth"]
-    doc = Page("Aaj Ka Report", f"NSE data: {day:%a %d %b %Y}")
+    doc = Page("Daily Report", f"NSE data: {day:%a %d %b %Y}")
     doc.head("Market")
     if about.get("day") == day.isoformat():
         doc._line(f"Mood: {about['mood']['mood'].upper()}. {about['mood']['advice']}", 10.5, "B")
         doc.lines([p["text"] for p in about["mood"]["parts"]])
-    doc.grid(["Index", "Close", "1 din %", "1 mahina %"], [[i["name"], _n(i["close"]), _n(i["change_pct"], "+.2f"), _n(i["ret_1m"], "+.2f")] for i in m["indices"]], [40, 20, 20, 20])
-    doc._line(f"{b['advances']} stocks badhe, {b['declines']} gire. {_n(b['above_200d_pct'], '.0f')}% apne 200 DMA ke upar.")
+    doc.grid(["Index", "Close", "1 day %", "1 month %"], [[i["name"], _n(i["close"]), _n(i["change_pct"], "+.2f"), _n(i["ret_1m"], "+.2f")] for i in m["indices"]], [40, 20, 20, 20])
+    doc._line(f"{b['advances']} stocks rose, {b['declines']} fell. {_n(b['above_200d_pct'], '.0f')}% are above their 200 DMA.")
     top = sorted((s for s in views.sectors()["rows"] if s["score"] is not None), key=lambda s: -s["score"])[:5]
     if top:
         doc.head("Top sectors")
-        doc.grid(["Sector", "Haal", "Score", "1 mahina %"], [[s["name"], s["phase"] or "-", _n(s["score"], ".0f"), _n(s["ret_1m"], "+.1f")] for s in top], [40, 24, 16, 20], 2)
+        doc.grid(["Sector", "Phase", "Score", "1 month %"], [[s["name"], s["phase"] or "-", _n(s["score"], ".0f"), _n(s["ret_1m"], "+.1f")] for s in top], [40, 24, 16, 20], 2)
     if about.get("day") == day.isoformat():
         for_day = date.fromisoformat(about["for_day"])
         rows = plans._views(TradePlan.day == for_day, TradePlan.status != "CANCELLED", col(TradePlan.paper_id).is_(None))
@@ -114,15 +114,15 @@ def daily(day: date) -> str:
             doc.grid(["Stock", "Status", "Max entry", "Stop", "Target", "Qty", "Risk Rs", "Expected Rs"], [
                 [p["symbol"], p["status"], _n(p["high"]), _n(p["stop"]), _n(p["target"]), p["qty"], _n(p["risk_rupees"], ",.0f"), "not proven" if p["expected"] is None else _n(p["expected"], "+,.0f")]
                 for p in rows], [22, 18, 14, 14, 14, 9, 12, 16], 2)
-            doc._line("Jo plan APPROVED nahi hai wo nahi chalega.")
+            doc._line("A plan that is not APPROVED is not traded.")
         else:
-            doc._line("Koi trade plan nahi hai.")
+            doc._line("No trade plan.")
     if watched := watch.rows():
         doc.head("Watchlist")
-        doc.grid(["Stock", "Close", "1 din %", "1 mahina %", "RSI", "Alert upar", "Alert neeche"], [
+        doc.grid(["Stock", "Close", "1 day %", "1 month %", "RSI", "Alert above", "Alert below"], [
             [w["symbol"], _n(w["close"]), _n(w["change_1d"], "+.2f"), _n(w["ret_1m"], "+.1f"), _n(w["rsi"], ".0f"), _n(w["above"]), _n(w["below"])] for w in watched], [24, 15, 12, 14, 9, 14, 14])
     _news(doc, datetime.combine(day, datetime.min.time(), IST).timestamp())
-    return _keep("daily", day, f"Aaj Ka Report, {day:%d %b %Y}", doc)
+    return _keep("daily", day, f"Daily Report, {day:%d %b %Y}", doc)
 
 
 def weekly(day: date) -> str:
@@ -134,20 +134,20 @@ def weekly(day: date) -> str:
         if kind == "real" and not k["rules"]:
             continue
         doc.head(title)
-        doc._line(f"Net P&L: Rs {k['pnl']:+,.0f} charges ke baad. {sum(s['won'] for s in k['strategies'])} / {k['trades']} jeete. Average {_n(k['avg_r'], '+.2f')} R.", 10.5, "B")
+        doc._line(f"Net P&L: Rs {k['pnl']:+,.0f} after charges. {sum(s['won'] for s in k['strategies'])} / {k['trades']} won. Average {_n(k['avg_r'], '+.2f')} R.", 10.5, "B")
         doc.lines(k["lessons"])
         if k["rows"]:
-            doc.grid(["Stock", "Kyun band hua", "Galti", "Entry", "Exit", "P&L Rs", "R"], [
+            doc.grid(["Stock", "Why it closed", "Mistake", "Entry", "Exit", "P&L Rs", "R"], [
                 [p["symbol"], p["reason"].partition(":")[0], journal.LABELS.get(p["mistake"], "-"), _n(p["entry_price"]), _n(p["exit_price"]), _n(p["pnl"], "+,.0f"), _n(p["r"], "+.2f")]
                 for p in k["rows"]], [20, 22, 26, 14, 14, 14, 9], 3)
             doc.lines([f"{p['symbol']}: {p['note']}" for p in k["rows"] if p["note"]])
         if k["rules"]:
-            doc._line("Kaunsa rule kaam kar raha hai (ab tak ke saare trades)", 10.5, "B")
-            doc.grid(["Rule", "Nateeja", "Trades", "Jeete", "P&L Rs", "Avg R", "Backtest win %"], [
-                [x["label"], {"few": "trades kam hain", "works": "profit me", "loses": "loss me"}[x["verdict"]], x["trades"], x["won"], _n(x["pnl"], "+,.0f"), _n(x["avg_r"], "+.2f"), _n(x["backtest_win_rate"], ".0f")]
+            doc._line("Which rules are working (all trades to date)", 10.5, "B")
+            doc.grid(["Rule", "Result", "Trades", "Won", "P&L Rs", "Avg R", "Backtest win %"], [
+                [x["label"], {"few": "too few trades", "works": "in profit", "loses": "in loss"}[x["verdict"]], x["trades"], x["won"], _n(x["pnl"], "+,.0f"), _n(x["avg_r"], "+.2f"), _n(x["backtest_win_rate"], ".0f")]
                 for x in k["rules"]], [30, 22, 11, 11, 15, 11, 18], 2)
     if r["missed"]:
-        doc._line("Jo plans trade nahi bane: " + ", ".join(f"{n} {status}" for status, n in r["missed"].items()) + ".")
+        doc._line("Plans not traded: " + ", ".join(f"{n} {status}" for status, n in r["missed"].items()) + ".")
     return _keep("weekly", r["week"], f"Weekly Review, {r['week']:%d %b} - {r['until']:%d %b %Y}", doc)
 
 
@@ -183,7 +183,7 @@ def name(r: Report) -> str:
 def mail(kind: str, day: date) -> None:
     r, s_ = get(kind, day), settings.load()
     try:
-        notifier.email_pdf(s_, r.title, f"{r.title}\n\nPDF attached hai.\n{FOOT}", name(r), r.pdf)
+        notifier.email_pdf(s_, r.title, f"{r.title}\n\nThe PDF is attached.\n{FOOT}", name(r), r.pdf)
     except NotifyError as exc:
         raise Unavailable(str(exc)) from exc
     with session() as s:

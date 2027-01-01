@@ -26,11 +26,11 @@ export default function ReportPage() {
   const plans = plan?.plans.filter((p) => p.status !== "CANCELLED") ?? [];
   return (
     <>
-      <PageHeader title="Aaj Ka Report" description={data?.day ? `${day(data.day)} ke NSE data se. Agla trading day: ${day(data.for_day)}.` : "Market ka haal, aur kal kya karna hai"} />
+      <PageHeader title="Daily Report" description={data?.day ? `From the NSE data of ${day(data.day)}. Next trading day: ${day(data.for_day)}.` : "The state of the market, and what to do next"} />
       <LoadError error={error} />
       {isLoading && !data && <Loading rows={8} />}
-      {data && !data.day && <Card><Empty title="Data not available">Data & system page par “Download the last 400 days” chalao. Uske baad report yahan banegi.</Empty></Card>}
-      {data?.day && data.stale && <Notice tone="loss"><b>Data purana hai.</b> Sabse naya data {day(data.day)} ka hai, isliye naya plan nahi banega. <Link className="underline" href="/system">Data & system</Link> dekho.</Notice>}
+      {data && !data.day && <Card><Empty title="Data not available">Run “Download the last 400 days” on the Data & system page. The report appears here after that.</Empty></Card>}
+      {data?.day && data.stale && <Notice tone="loss"><b>The data is old.</b> The latest is from {day(data.day)}, so no new plan will be made. See <Link className="underline" href="/system">Data & system</Link>.</Notice>}
       {data?.mood && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
@@ -48,7 +48,7 @@ export default function ReportPage() {
             </CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>Top sectors</CardTitle><Link href="/stocks/sectors" className="text-[13px] text-primary">Sab dekho</Link></CardHeader>
+            <CardHeader><CardTitle>Top sectors</CardTitle><Link href="/stocks/sectors" className="text-[13px] text-primary">View all</Link></CardHeader>
             <CardContent className="space-y-1">
               {!top.length && <p className="text-[13px] text-muted-foreground">Data not available</p>}
               {top.map((s) => (
@@ -62,20 +62,20 @@ export default function ReportPage() {
       )}
       {data?.day && (
         <Card>
-          <CardHeader><CardTitle>Kal kya karna hai{plan ? ` · ${day(plan.day)}` : ""}</CardTitle><Button asChild size="sm"><Link href="/plan">Plan kholo <ArrowRight /></Link></Button></CardHeader>
+          <CardHeader><CardTitle>Next trading day{plan ? ` · ${day(plan.day)}` : ""}</CardTitle><Button asChild size="sm"><Link href="/plan">Open plan <ArrowRight /></Link></Button></CardHeader>
           <CardContent>
-            {plan && !plans.length && <Empty title="Koi trade plan nahi hai">Aaj ke rules se koi setup pass nahi hua. Trade na karna bhi ek faisla hai.</Empty>}
+            {plan && !plans.length && <Empty title="No trade plan">No setup passed the rules today. Not trading is also a decision.</Empty>}
             {plans.map((p) => (
               <div key={p.id} className="border-b border-separator py-3 text-[13.5px] last:border-0">
                 <div className="flex flex-wrap items-center gap-2"><b>{p.symbol}</b><Badge>{HORIZONS[p.horizon]}</Badge><Status plan={p} /></div>
                 <p className="mt-1 text-muted-foreground">{when(p)}. {p.qty} shares, stop ₹{price(p.stop)}, target ₹{price(p.target)}. Risk {rupees(p.risk_rupees)}.</p>
               </div>
             ))}
-            {plans.some((p) => p.status === "DRAFT") && <Notice className="mt-3">DRAFT trade apne aap nahi chalega. Plan page par Approve karo.</Notice>}
+            {plans.some((p) => p.status === "DRAFT") && <Notice className="mt-3">A DRAFT trade does not run by itself. Approve it on the Trade Plan page.</Notice>}
           </CardContent>
         </Card>
       )}
-      <p className="text-xs text-muted-foreground">Ye rules par bani research hai, salah nahi. Loss ho sakta hai.</p>
+      <p className="text-xs text-muted-foreground">This is rule-based research, not advice. You can lose money.</p>
     </>
   );
 }

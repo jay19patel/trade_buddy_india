@@ -13,6 +13,6 @@ export function WatchButton({ symbol }: { symbol: string }) {
   const { act, busy } = useAct();
   if (!data) return null;
   return data.some((w) => w.symbol === symbol)
-    ? <Button size="sm" variant="outline" disabled={busy} onClick={() => act(`${symbol} watchlist se hata diya`, `/watch/${encodeURIComponent(symbol)}`, undefined, "DELETE")}><EyeOff /> Watchlist se hatao</Button>
-    : <Button size="sm" variant="outline" disabled={busy} onClick={() => act(`${symbol} watchlist me jod diya`, "/watch", { symbol })}><Eye /> Watchlist me jodo</Button>;
+    ? <Button size="sm" variant="outline" disabled={busy} onClick={() => act(`${symbol} removed from the watchlist`, `/watch/${encodeURIComponent(symbol)}`, undefined, "DELETE")}><EyeOff /> Remove from watchlist</Button>
+    : <Button size="sm" variant="outline" disabled={busy} onClick={() => act(`${symbol} added to the watchlist`, "/watch", { symbol })}><Eye /> Add to watchlist</Button>;
 }

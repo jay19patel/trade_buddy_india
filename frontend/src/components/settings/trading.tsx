@@ -7,23 +7,23 @@ import { FieldGrid, NumberField, Section, SwitchField, TextField } from "@/compo
 export function TradingTab() {
   return (
     <div className="space-y-6">
-      <Section title="Capital aur risk" description="Naye ideas aur har entry par yehi limits lagti hain. Badalne ke baad Data & system page se “Make the next day's ideas…” chalao.">
+      <Section title="Capital and risk" description="These limits apply to new ideas and to every entry. After a change, run “Make the next day's ideas…” on the Data & system page.">
         <FieldGrid>
-          <NumberField name="capital" label="Trading capital (₹)" hint="Portfolio page ke paise se alag" />
-          <NumberField name="trade_risk_pct" label="Ek trade ka max risk (%)" />
-          <NumberField name="day_loss_pct" label="Ek din ka max loss (%)" hint="Is par naye trades band" />
+          <NumberField name="capital" label="Trading capital (₹)" hint="Separate from the money on the Portfolio page" />
+          <NumberField name="trade_risk_pct" label="Max risk per trade (%)" />
+          <NumberField name="day_loss_pct" label="Max loss per day (%)" hint="New trades stop at this loss" />
           <NumberField name="max_positions" label="Max open positions" integer />
-          <NumberField name="max_per_sector" label="Ek sector me max" integer />
+          <NumberField name="max_per_sector" label="Max per sector" integer />
           <NumberField name="min_turnover_cr" label="Min daily turnover (₹ crore)" />
         </FieldGrid>
       </Section>
       <Section title="Exit">
         <FieldGrid>
-          <TextField name="intraday_exit" label="Intraday trades band karne ka time" placeholder="15:00" hint="FYERS khud 15:05 se F&O stocks band karta hai" />
-          <SwitchField name="trail" label="Trailing stop" hint="Target 1 par stop ko entry par le jao, aur Target 2 tak ruko. Band ho to Target 1 par poora bech do." />
+          <TextField name="intraday_exit" label="Time to close intraday trades" placeholder="15:00" hint="FYERS itself starts closing F&O stocks at 15:05" />
+          <SwitchField name="trail" label="Trailing stop" hint="At Target 1, move the stop to entry and hold for Target 2. When off, sell everything at Target 1." />
         </FieldGrid>
       </Section>
-      <p className="text-[13px] text-muted-foreground">Mode (PAPER, SEMI-AUTO, LIVE AUTO) <Link href="/monitor" className="text-primary hover:underline">Live Monitor</Link> par badalta hai.</p>
+      <p className="text-[13px] text-muted-foreground">Change the mode (PAPER, SEMI-AUTO, LIVE AUTO) on <Link href="/monitor" className="text-primary hover:underline">Live Monitor</Link>.</p>
     </div>
   );
 }

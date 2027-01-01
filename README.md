@@ -45,7 +45,7 @@ App Secret aur din ka token database me rehte hain, bina encryption ke. API inhe
 
 | Time | Kya hota hai | Tum kya karo |
 |---|---|---|
-| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report Telegram ya email par | **Aaj Ka Report** padho. **Trade Plan** me Approve, Edit ya Reject karo |
+| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report Telegram ya email par | **Daily Report** padho. **Trade Plan** me Approve, Edit ya Reject karo |
 | 08:45 | Login, live price, trader aur company news ka check | FYERS login karo. Alert me news ho to plan dobara dekho |
 | 09:15 | Approved plans ARMED hote hain | **Live Monitor** dekho |
 | Din me | Trigger par entry, phir stop, target ya time par exit | SEMI-AUTO me 5 minute ke andar Confirm dabao |
@@ -83,7 +83,7 @@ Jo plan approve nahi hua, wo kabhi nahi chalta. Data purana ya adhura ho to naya
 Asli orders se pehle: FYERS ka **trading app** (non-trading app se order nahi jaata), registered **static IP**, aur delivery shares bechne
 ke liye DDPI ya eDIS. **Asli order ka code abhi sirf nakli FYERS ke saath test hua hai.** Pehla asli order 1 share ka SEMI-AUTO me karo.
 
-**SAB BAND KARO** (Live Monitor) turant naye trades rokta hai, aur chaho to khule positions bhi bech deta hai. Din ki loss limit lagne par naye
+**STOP EVERYTHING** (Live Monitor) turant naye trades rokta hai, aur chaho to khule positions bhi bech deta hai. Din ki loss limit lagne par naye
 trades apne aap band ho jaate hain.
 
 Asli position ka stop order FYERS ke paas hota hai, app band ho tab bhi. **Lekin target aur time exit sirf app chalne par hote hain,** aur
@@ -93,7 +93,7 @@ overnight position ka stop roz subah app hi lagata hai. Isliye market ke time ap
 
 | Page | Kaam |
 |---|---|
-| Aaj Ka Report | Market mood, top sectors, kal kya karna hai |
+| Daily Report | Market mood, top sectors, kal kya karna hai |
 | Ideas | Intraday, Short term, Long term ke setups, chart aur reasons ke saath |
 | Trade Plan | Agle trading day ka plan: approve, edit, reject |
 | Live Monitor | Live price, P&L, confirm, kill switch, mode, audit log |

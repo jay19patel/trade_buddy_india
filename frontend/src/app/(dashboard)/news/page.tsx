@@ -17,12 +17,12 @@ import { ago, dateTime } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { NewsPage } from "@/lib/types";
 
-const WHOSE = { mine: "Meri companies", nifty500: "NIFTY 500", all: "Sab" };
-const LEAST = { "2": "Sirf badi khabar", "1": "Routine chhod kar", "0": "Sab kuch" };
-const DAYS = { "1": "Aaj", "3": "3 din", "7": "7 din", "30": "30 din" };
+const WHOSE = { mine: "My companies", nifty500: "NIFTY 500", all: "All" };
+const LEAST = { "2": "Major news only", "1": "Without routine", "0": "Everything" };
+const DAYS = { "1": "Today", "3": "3 days", "7": "7 days", "30": "30 days" };
 
 function Pick({ label, value, options, onChange }: { label: string; value: string; options: Record<string, string>; onChange: (v: string) => void }) {
-  return <Select value={value} onValueChange={onChange}><SelectTrigger aria-label={label} className="w-40"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).sort(([a], [b]) => (label === "Kitni" ? Number(b) - Number(a) : Number(a) - Number(b))).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>;
+  return <Select value={value} onValueChange={onChange}><SelectTrigger aria-label={label} className="w-40"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(options).sort(([a], [b]) => (label === "Importance" ? Number(b) - Number(a) : Number(a) - Number(b))).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>;
 }
 
 export default function NewsPageView() {
@@ -33,18 +33,18 @@ export default function NewsPageView() {
   const { data, error, isLoading } = useApi<NewsPage>(`/news?${new URLSearchParams({ whose, least, days, q })}`);
   return (
     <>
-      <PageHeader title="Company News" description={data?.newest ? `Companies ne NSE ko jo bataya, uska summary. Sabse nayi khabar ${ago(data.newest)}.` : "Companies ne NSE ko jo bataya, uska summary"} />
+      <PageHeader title="Company News" description={data?.newest ? `A summary of what companies told NSE. Latest news ${ago(data.newest)}.` : "A summary of what companies told NSE"} />
       <Tabs value={whose} onValueChange={setWhose}><TabsList>{Object.entries(WHOSE).map(([k, v]) => <TabsTrigger key={k} value={k} className="flex-none">{v}</TabsTrigger>)}</TabsList></Tabs>
       <div className="flex flex-wrap gap-2">
-        <Input value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} placeholder="Company dhoondo" aria-label="Company dhoondo" className="max-w-52" />
-        <Pick label="Kitni" value={least} options={LEAST} onChange={setLeast} /><Pick label="Kab se" value={days} options={DAYS} onChange={setDays} />
+        <Input value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" aria-label="Search companies" className="max-w-52" />
+        <Pick label="Importance" value={least} options={LEAST} onChange={setLeast} /><Pick label="Period" value={days} options={DAYS} onChange={setDays} />
       </div>
       <LoadError error={error} />
       {isLoading && !data && <Loading rows={6} />}
-      {data && !data.newest && <Notice tone="warn">Abhi news padhi nahi gayi. <Link href="/system" className="underline">Data & system</Link> par “Read the companies&apos; announcements” chalao. Uske baad ye har ghante apne aap hota hai.</Notice>}
+      {data && !data.newest && <Notice tone="warn">News has not been read yet. On <Link href="/system" className="underline">Data & system</Link>, run “Read the companies&apos; announcements”. After that it runs every hour by itself.</Notice>}
       {data && (
         <Card><CardContent className="p-0">
-          {!data.rows.length && <Empty title="Koi news nahi">{whose === "mine" && !data.companies ? "Watchlist me stock jodo: uski, tumhare plans ki aur holdings ki news yahan aayegi." : "Filter badal kar dekho."}</Empty>}
+          {!data.rows.length && <Empty title="No news">{whose === "mine" && !data.companies ? "Add stocks to your watchlist: news on them, your plans and your holdings appears here." : "Try a different filter."}</Empty>}
           {data.rows.map((n) => (
             <article key={n.id} className="space-y-1 border-b border-separator px-5 py-3.5 text-[13.5px] last:border-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -52,13 +52,13 @@ export default function NewsPageView() {
                 <span className="num ml-auto text-xs text-muted-foreground">{dateTime(n.at)}</span>
               </div>
               <p className="break-words text-muted-foreground">{n.text || n.name}</p>
-              {n.url && <a href={n.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12.5px] text-primary hover:underline">Poora document <ExternalLink className="size-3" /></a>}
+              {n.url && <a href={n.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12.5px] text-primary hover:underline">Full document <ExternalLink className="size-3" /></a>}
             </article>
           ))}
         </CardContent></Card>
       )}
-      {data?.rows.length === 200 && <p className="text-xs text-muted-foreground">Sirf sabse nayi 200 dikh rahi hain. Filter lagao.</p>}
-      <p className="text-xs text-muted-foreground">Summary NSE ka hai, is app ka nahi. “Badi khabar” sirf subject dekh kar chuni jaati hai. Trade se pehle poora document padho.</p>
+      {data?.rows.length === 200 && <p className="text-xs text-muted-foreground">Only the latest 200 are shown. Use the filters to narrow them.</p>}
+      <p className="text-xs text-muted-foreground">The summaries are from NSE, not from this app. “Major news” is chosen by the subject alone. Read the full document before you trade.</p>
     </>
   );
 }

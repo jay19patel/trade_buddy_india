@@ -31,9 +31,9 @@ export function Status({ plan }: { plan: TradePlan }) {
 
 /** When a plan buys, in one sentence. */
 export function when(p: TradePlan): string {
-  if (p.trigger === "time") return `${p.at} baje, agar price ₹${price(p.low)} – ₹${price(p.high)} ke beech ho`;
-  const cross = `${p.since} – ${p.until} ke beech price ₹${price(p.level)} ke upar jaye`;
-  return p.trigger === "price" ? cross : `${p.since} – ${p.until}: 5-min candle ₹${price(p.level)} ke upar close ho, volume ${p.volume_x}x se zyada${p.with_index ? ", aur NIFTY future VWAP ke upar ho" : ""}`;
+  if (p.trigger === "time") return `At ${p.at}, if the price is between ₹${price(p.low)} and ₹${price(p.high)}`;
+  const cross = `Between ${p.since} and ${p.until}, when the price goes above ₹${price(p.level)}`;
+  return p.trigger === "price" ? cross : `Between ${p.since} and ${p.until}, when a 5-min candle closes above ₹${price(p.level)} with volume over ${p.volume_x}x${p.with_index ? " and the NIFTY future is above VWAP" : ""}`;
 }
 
 /** Send a change, say how it went, and read everything it may have changed again. */
@@ -47,7 +47,7 @@ export function useAct() {
       toast.success(said);
       return true;
     } catch (e) {
-      toast.error("Nahi hua", { description: e instanceof Error ? e.message : String(e) });
+      toast.error("Not done", { description: e instanceof Error ? e.message : String(e) });
       return false;
     } finally {
       await mutate((key) => typeof key === "string" && ["/trade", "/settings", "/watch", "/reports"].some((p) => key.startsWith(p)));

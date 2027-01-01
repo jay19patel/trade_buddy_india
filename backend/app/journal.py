@@ -18,8 +18,8 @@ from app.market.calendar import IST
 
 Mistake = Literal["", "entry_jaldi", "stop_paas", "stop_door", "jaldi_becha", "news_ignore", "mood_ke_khilaf", "plan_toda", "other"]
 LABELS = {
-    "entry_jaldi": "Entry galat ya jaldi", "stop_paas": "Stop bahut paas", "stop_door": "Stop bahut door", "jaldi_becha": "Jaldi bech diya", "news_ignore": "News ignore ki",
-    "mood_ke_khilaf": "Market mood ke khilaf", "plan_toda": "Plan follow nahi kiya", "other": "Kuch aur",
+    "entry_jaldi": "Wrong or early entry", "stop_paas": "Stop too close", "stop_door": "Stop too far", "jaldi_becha": "Sold too early", "news_ignore": "Ignored the news",
+    "mood_ke_khilaf": "Against the market mood", "plan_toda": "Did not follow the plan", "other": "Something else",
 }
 
 
@@ -61,19 +61,19 @@ def _rules(rows: list[TradePlan], records: dict[str, dict[str, Any]]) -> list[di
 def _lessons(week: list[TradePlan], so_far: int, by: list[dict[str, Any]], exits: Counter[str], mistakes: list[dict[str, Any]], labels: dict[str, str]) -> list[str]:
     """What the week's numbers say, in words. Nothing that they do not."""
     if not week:
-        return ["Is hafte koi trade band nahi hua."]
-    out = [f"{len(week)} trades band hue: {', '.join(f'{n} {why}' for why, n in exits.most_common())}."]
+        return ["No trades closed this week."]
+    out = [f"Trades closed: {len(week)} ({', '.join(f'{n} {why}' for why, n in exits.most_common())})."]
     best, worst = max(by, key=lambda r: r["pnl"]), min(by, key=lambda r: r["pnl"])
     if best["pnl"] > 0:
-        out.append(f"Sabse accha rule: {labels.get(best['strategy'], best['strategy'])}, {_rupees(best['pnl'])} ({best['won']}/{best['trades']} jeete).")
+        out.append(f"Best rule: {labels.get(best['strategy'], best['strategy'])}, {_rupees(best['pnl'])} ({best['won']}/{best['trades']} won).")
     if worst["pnl"] < 0:
-        out.append(f"Sabse kharab rule: {labels.get(worst['strategy'], worst['strategy'])}, {_rupees(worst['pnl'])} ({worst['won']}/{worst['trades']} jeete).")
+        out.append(f"Worst rule: {labels.get(worst['strategy'], worst['strategy'])}, {_rupees(worst['pnl'])} ({worst['won']}/{worst['trades']} won).")
     if mistakes:
-        out.append(f"Sabse mehngi galti: {mistakes[0]['label']}, {mistakes[0]['trades']} trades me {_rupees(mistakes[0]['pnl'])}.")
+        out.append(f"Costliest mistake: {mistakes[0]['label']}, {_rupees(mistakes[0]['pnl'])} (trades: {mistakes[0]['trades']}).")
     if blank := sum(not p.note and not p.mistake for p in week):
-        out.append(f"{blank} trades par abhi note nahi likha.")
+        out.append(f"Trades without a note: {blank}.")
     if so_far < engine.ENOUGH:
-        out.append(f"Ab tak sirf {so_far} trades hain. {engine.ENOUGH} se pehle kisi rule ko sahi ya galat mat maano.")
+        out.append(f"Trades so far: only {so_far}. Do not judge any rule before {engine.ENOUGH}.")
     return out
 
 

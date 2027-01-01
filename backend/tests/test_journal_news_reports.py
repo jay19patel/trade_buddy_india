@@ -72,7 +72,7 @@ def test_a_week_runs_monday_to_sunday_and_keeps_paper_from_real_money() -> None:
     won, lost = trade(100, at("00:00")), trade(-50, at("15:00", date(2027, 1, 8)))
     trade(-70, at("10:00"), mode="semi", paper_id=won.id)
     trade(999, at("00:00", date(2027, 1, 11)))
-    journal.write(lost.id, "jaldi kiya", "entry_jaldi")
+    journal.write(lost.id, "too early", "entry_jaldi")
     r = journal.review(date(2027, 1, 7))
     assert (r["week"], r["until"]) == (DAY, date(2027, 1, 10))
     assert (r["paper"]["trades"], r["paper"]["pnl"], r["real"]["trades"], r["real"]["pnl"]) == (2, 50, 1, -70)
@@ -80,7 +80,7 @@ def test_a_week_runs_monday_to_sunday_and_keeps_paper_from_real_money() -> None:
     assert [(m["mistake"], m["trades"], m["pnl"]) for m in r["paper"]["mistakes"]] == [("entry_jaldi", 1, -50)]
     rule = r["paper"]["rules"][0]
     assert (rule["trades"], rule["verdict"], rule["backtest_win_rate"]) == (3, "few", None)  # to the week's end, and too few to judge
-    assert any("sirf 3 trades" in x for x in r["paper"]["lessons"])
+    assert any("only 3." in x for x in r["paper"]["lessons"])
 
 
 def test_a_rule_is_judged_from_thirty_trades() -> None:
@@ -124,7 +124,7 @@ def test_only_a_known_stock_once_and_an_alert_on_the_far_side_of_the_price() -> 
     for above, below in ((99, None), (None, 101)):
         with pytest.raises(Refused):
             watch.save("SBIN", "", above, below)
-    watch.save("SBIN", "dekho", 110, 90)
+    watch.save("SBIN", "breakout", 110, 90)
     assert [(w["symbol"], w["above"], w["below"], w["close"]) for w in watch.rows()] == [("SBIN", 110, 90, 100)]
     watch.remove("SBIN")
     assert watch.rows() == []
@@ -133,7 +133,7 @@ def test_only_a_known_stock_once_and_an_alert_on_the_far_side_of_the_price() -> 
 def test_a_live_alert_is_told_once_and_leaves_the_other_one(told: list[str]) -> None:
     stock()
     watch.add("SBIN")
-    watch.save("SBIN", "dekho", 110, 90)
+    watch.save("SBIN", "breakout", 110, 90)
     feed = Feed(109.9)
     watch.look(feed, at("09:00"))
     assert feed.asked == 0  # before the opening
@@ -142,7 +142,7 @@ def test_a_live_alert_is_told_once_and_leaves_the_other_one(told: list[str]) -> 
     feed.price = 110
     watch.look(feed, at("10:01"))
     watch.look(feed, at("10:02"))
-    assert len(told) == 1 and "rose to ₹110.00" in told[0] and "dekho" in told[0]
+    assert len(told) == 1 and "rose to ₹110.00" in told[0] and "breakout" in told[0]
     row = watch.rows()[0]
     assert (row["above"], row["below"]) == (None, 90) and "10:01" in row["hit"]
 
@@ -203,7 +203,7 @@ def market(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reports.views, "market", lambda: {
         "day": DAY, "breadth": {"advances": 3, "declines": 1, "above_200d_pct": None}, "indices": [{"name": "Nifty 50", "close": 25000, "change_pct": None, "ret_1m": 1.2}]})
     monkeypatch.setattr(reports.views, "sectors", lambda: {"rows": [{"name": "Nifty IT", "phase": "leading", "score": 80, "ret_1m": 2}]})
-    kv_set("ideas", {"day": "2027-01-04", "for_day": "2027-01-05", "mood": {"mood": "sideways", "advice": "Sirf ache setups", "parts": [{"text": "₹ – शेयर"}]}})
+    kv_set("ideas", {"day": "2027-01-04", "for_day": "2027-01-05", "mood": {"mood": "sideways", "advice": "Only the best setups", "parts": [{"text": "₹ – शेयर"}]}})
 
 
 def test_the_days_pdf_is_made_listed_opened_and_mailed(market: None, web: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

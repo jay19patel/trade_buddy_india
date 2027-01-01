@@ -21,15 +21,15 @@ def read(nifty: Sequence[float], above_50d: float | None, vix: Sequence[float], 
 
     if len(nifty) >= MA_LONG:
         now, short, long = nifty[-1], sum(nifty[-MA_SHORT:]) / MA_SHORT, sum(nifty[-MA_LONG:]) / MA_LONG
-        say("trend", (now > short) + (short > long) - 1, f"NIFTY {now:,.0f}: {'upar' if now > short else 'neeche'} 50 DMA ({short:,.0f}) se, 200 DMA {long:,.0f}")
+        say("trend", (now > short) + (short > long) - 1, f"NIFTY {now:,.0f}: {'above' if now > short else 'below'} its 50 DMA ({short:,.0f}), 200 DMA {long:,.0f}")
     else:
         say("trend", None, "NIFTY trend: Data not available")
     if above_50d is None:
         say("breadth", None, "Breadth: Data not available")
     else:
-        say("breadth", 1 if above_50d >= 60 else -1 if above_50d <= 40 else 0, f"{above_50d:.0f}% stocks apne 50 DMA ke upar hain")
+        say("breadth", 1 if above_50d >= 60 else -1 if above_50d <= 40 else 0, f"{above_50d:.0f}% of stocks are above their 50 DMA")
     if vix:
-        say("vix", 1 if vix[-1] < CALM else -1 if vix[-1] > AFRAID else 0, f"India VIX {vix[-1]:.1f}: market {'shaant' if vix[-1] < CALM else 'dara hua' if vix[-1] > AFRAID else 'normal'}")
+        say("vix", 1 if vix[-1] < CALM else -1 if vix[-1] > AFRAID else 0, f"India VIX {vix[-1]:.1f}: market {'calm' if vix[-1] < CALM else 'fearful' if vix[-1] > AFRAID else 'normal'}")
     else:
         say("vix", None, "India VIX: Data not available")
     if {"FII", "DII"} <= flows.keys():
@@ -42,10 +42,10 @@ def read(nifty: Sequence[float], above_50d: float | None, vix: Sequence[float], 
     mood = "bullish" if score >= 2 else "bearish" if score <= -2 else "sideways"
     trades = 0 if len(known) < 2 or score <= -3 else 1 if mood == "bearish" else most if mood == "bullish" else min(most, 3)
     advice = (
-        "Data poora nahi hai. Kal koi naya trade nahi." if len(known) < 2
-        else "No trade tomorrow: market bahut weak hai." if trades == 0
-        else f"Market weak hai. Zyada se zyada {trades} naya trade." if mood == "bearish"
-        else f"Trend saaf hai. Zyada se zyada {trades} naye trades." if mood == "bullish"
-        else f"Market sideways hai. Sirf sabse ache setups, zyada se zyada {trades}."
+        "The data is incomplete. No new trades tomorrow." if len(known) < 2
+        else "No trade tomorrow: the market is very weak." if trades == 0
+        else f"The market is weak. New trades: {trades} at most." if mood == "bearish"
+        else f"The trend is clear. New trades: {trades} at most." if mood == "bullish"
+        else f"The market is sideways. Only the best setups, {trades} at most."
     )
     return {"mood": mood, "score": score, "parts": parts, "max_trades": trades, "advice": advice}

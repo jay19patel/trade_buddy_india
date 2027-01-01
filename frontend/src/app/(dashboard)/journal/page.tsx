@@ -21,7 +21,7 @@ import { dateTime, day, num, pct, pnlClass, price, signedRupees } from "@/lib/fo
 import { useApi } from "@/lib/live";
 import type { Journal, JournalRule, JournalTrade } from "@/lib/types";
 
-const VERDICT: Record<JournalRule["verdict"], ["default" | "profit" | "loss", string]> = { few: ["default", "Trades kam hain"], works: ["profit", "Profit me"], loses: ["loss", "Loss me"] };
+const VERDICT: Record<JournalRule["verdict"], ["default" | "profit" | "loss", string]> = { few: ["default", "Too few trades"], works: ["profit", "In profit"], loses: ["loss", "In loss"] };
 const times = (r: number | null) => (r === null ? "—" : `${r > 0 ? "+" : ""}${num(r)}R`);
 
 function shift(d: string, by: number): string {
@@ -43,12 +43,12 @@ function Trade({ t, mistakes }: { t: JournalTrade; mistakes: Record<string, stri
         <span className="ml-auto flex items-baseline gap-2"><span className={`num ${pnlClass(t.r)}`}>{times(t.r)}</span><Money value={t.pnl} className="text-[15px]" /></span>
       </div>
       <p className="num text-muted-foreground">{t.bought} × ₹{price(t.entry_price)} → ₹{price(t.exit_price)} · stop ₹{price(t.stop)}, target ₹{price(t.target)} · {dateTime(t.closed_at)} · {t.reason}</p>
-      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void act(`${t.symbol}: note save ho gaya`, `/trade/journal/${t.id}`, { note, mistake: typed }, "PATCH"); }}>
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void act(`${t.symbol}: note saved`, `/trade/journal/${t.id}`, { note, mistake: typed }, "PATCH"); }}>
         <Select value={mistake} onValueChange={setMistake}>
-          <SelectTrigger aria-label={`${t.symbol}: galti`} className="w-full sm:w-52"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="none">Koi galti nahi</SelectItem>{Object.entries(mistakes).map(([k, label]) => <SelectItem key={k} value={k}>{label}</SelectItem>)}</SelectContent>
+          <SelectTrigger aria-label={`${t.symbol}: mistake`} className="w-full sm:w-52"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="none">No mistake</SelectItem>{Object.entries(mistakes).map(([k, label]) => <SelectItem key={k} value={k}>{label}</SelectItem>)}</SelectContent>
         </Select>
-        <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-label={`${t.symbol}: note`} placeholder="Kya seekha? Kyun liya, kya alag karte?" className="min-w-0 flex-1" />
+        <Input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} aria-label={`${t.symbol}: note`} placeholder="What did you learn? Why this trade, and what would you do differently?" className="min-w-0 flex-1" />
         <Button type="submit" size="sm" variant="outline" disabled={busy || (note.trim() === t.note && typed === t.mistake)}>Save</Button>
       </form>
     </div>
@@ -67,11 +67,11 @@ export default function JournalPage() {
     <>
       <PageHeader
         title="Trade Journal"
-        description={data ? `Hafta: ${day(data.week, false)} – ${day(data.until)}. Trade band hote hi yahan apne aap aata hai.` : "Har trade ka hisaab, aur hafte ka review"}
+        description={data ? `Week: ${day(data.week, false)} – ${day(data.until)}. Trades appear here as soon as they close.` : "A record of every trade, and a review of the week"}
         actions={data && (
           <>
-            <Button size="sm" variant="outline" aria-label="Pichhla hafta" onClick={() => setWeek(shift(data.week, -7))}><ChevronLeft /></Button>
-            <Button size="sm" variant="outline" aria-label="Agla hafta" disabled={data.week === newest} onClick={() => setWeek(shift(data.week, 7))}><ChevronRight /></Button>
+            <Button size="sm" variant="outline" aria-label="Previous week" onClick={() => setWeek(shift(data.week, -7))}><ChevronLeft /></Button>
+            <Button size="sm" variant="outline" aria-label="Next week" disabled={data.week === newest} onClick={() => setWeek(shift(data.week, 7))}><ChevronRight /></Button>
           </>
         )}
       />
@@ -83,29 +83,29 @@ export default function JournalPage() {
       {data && p && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Hafte ka net P&L" value={signedRupees(p.pnl)} valueClass={pnlClass(p.pnl)} hint="charges kaat kar" />
-            <Stat label="Jeete" value={`${p.strategies.reduce((a, s) => a + s.won, 0)} / ${p.trades}`} hint="trades" />
-            <Stat label="Average R" value={times(p.avg_r)} valueClass={pnlClass(p.avg_r)} hint="1R = jitna risk liya tha" />
-            <Stat label="Trade nahi bane" value={Object.values(data.missed).reduce((a, n) => a + n, 0)} hint={Object.entries(data.missed).map(([s, n]) => `${n} ${s}`).join(", ") || "koi plan miss nahi hua"} />
+            <Stat label="Net P&L this week" value={signedRupees(p.pnl)} valueClass={pnlClass(p.pnl)} hint="after charges" />
+            <Stat label="Won" value={`${p.strategies.reduce((a, s) => a + s.won, 0)} / ${p.trades}`} hint="trades" />
+            <Stat label="Average R" value={times(p.avg_r)} valueClass={pnlClass(p.avg_r)} hint="1R = the amount risked" />
+            <Stat label="Plans not traded" value={Object.values(data.missed).reduce((a, n) => a + n, 0)} hint={Object.entries(data.missed).map(([s, n]) => `${n} ${s}`).join(", ") || "no plan was missed"} />
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader><CardTitle>Hafte ka review</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Review of the week</CardTitle></CardHeader>
               <CardContent><ul className="list-disc space-y-1.5 pl-4 text-[13.5px]">{p.lessons.map((l) => <li key={l}>{l}</li>)}</ul></CardContent>
             </Card>
             <Card>
-              <CardHeader><CardTitle>Galtiyan kitne ki padi</CardTitle></CardHeader>
+              <CardHeader><CardTitle>What mistakes cost</CardTitle></CardHeader>
               <CardContent className="text-[13.5px]">
-                {!p.mistakes.length ? <p className="text-muted-foreground">Is hafte koi galti mark nahi ki. Neeche har trade par chun sakte ho.</p>
+                {!p.mistakes.length ? <p className="text-muted-foreground">No mistakes marked this week. You can choose one on each trade below.</p>
                   : p.mistakes.map((m) => <div key={m.mistake} className="flex gap-3 border-b border-separator py-2 last:border-0"><span className="flex-1">{m.label}</span><span className="text-muted-foreground">{m.trades} trades</span><Money value={m.pnl} /></div>)}
               </CardContent>
             </Card>
           </div>
           {p.rules.length > 0 && (
             <Card className="overflow-hidden">
-              <CardHeader><CardTitle>Kaunsa rule kaam kar raha hai</CardTitle><span className="text-xs text-muted-foreground">shuru se is hafte tak; faisla 30 trades ke baad</span></CardHeader>
+              <CardHeader><CardTitle>Which rules are working</CardTitle><span className="text-xs text-muted-foreground">from the start to this week; judged after 30 trades</span></CardHeader>
               <CardContent className="p-0"><Table>
-                <TableHeader><TableRow><TableHead>Rule</TableHead><TableHead>Nateeja</TableHead><TableHead className="text-right">Jeete</TableHead><TableHead className="text-right">Net P&L</TableHead><TableHead className="text-right">Average R</TableHead><TableHead className="text-right">Backtest win rate</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Rule</TableHead><TableHead>Result</TableHead><TableHead className="text-right">Won</TableHead><TableHead className="text-right">Net P&L</TableHead><TableHead className="text-right">Average R</TableHead><TableHead className="text-right">Backtest win rate</TableHead></TableRow></TableHeader>
                 <TableBody>{p.rules.map((r) => (
                   <TableRow key={r.strategy}>
                     <TableCell className="font-medium">{r.label}</TableCell><TableCell><Badge variant={VERDICT[r.verdict][0]}>{VERDICT[r.verdict][1]}</Badge></TableCell>
@@ -119,7 +119,7 @@ export default function JournalPage() {
           <Card>
             <CardHeader><CardTitle>Trades</CardTitle></CardHeader>
             <CardContent className="p-0">
-              {!p.rows.length ? <Empty title="Is hafte koi trade band nahi hua">{kind === "paper" ? "Trade Plan page par plan approve karo. Trade band hone par yahan dikhega." : "Real trades SEMI-AUTO ya LIVE mode me hote hain."}</Empty>
+              {!p.rows.length ? <Empty title="No trades closed this week">{kind === "paper" ? "Approve a plan on the Trade Plan page. The trade appears here once it closes." : "Real trades are made in SEMI-AUTO or LIVE AUTO mode."}</Empty>
                 : p.rows.map((t) => <Trade key={t.id} t={t} mistakes={data.mistakes} />)}
             </CardContent>
           </Card>

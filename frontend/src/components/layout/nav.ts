@@ -13,7 +13,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Trading",
     items: [
-      { href: "/report", label: "Aaj Ka Report", icon: Newspaper, tint: "bg-[#007aff]" },
+      { href: "/report", label: "Daily Report", icon: Newspaper, tint: "bg-[#007aff]" },
       { href: "/ideas", label: "Ideas", icon: Lightbulb, tint: "bg-[#ff9500]" },
       { href: "/plan", label: "Trade Plan", icon: ClipboardCheck, tint: "bg-[#34c759]" },
       { href: "/monitor", label: "Live Monitor", icon: Radio, tint: "bg-[#ff2d55]" },

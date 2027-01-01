@@ -27,7 +27,7 @@ export function PlanResults() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SectionLabel title="Trade plan ke results" hint="charges kaat kar" />
+        <SectionLabel title="Trade plan results" hint="after charges" />
         <Tabs value={kind} onValueChange={(v) => setKind(v as "paper" | "real")}>
           <TabsList><TabsTrigger value="paper" className="flex-none">Paper</TabsTrigger><TabsTrigger value="real" className="flex-none">Real money</TabsTrigger></TabsList>
         </Tabs>
@@ -38,8 +38,8 @@ export function PlanResults() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="Net P&L" value={signedRupees(r.pnl)} valueClass={pnlClass(r.pnl)} />
           <Stat label="Win rate" value={pct(r.win_rate)} hint={`${r.trades} trades`} />
-          <Stat label="Max drawdown" value={rupees(r.max_drawdown)} hint="sabse badi giravat" />
-          <Stat label="Expected (backtest)" value={r.strategies.length && r.strategies.every((s) => s.expected !== null) ? signedRupees(r.strategies.reduce((a, s) => a + (s.expected ?? 0), 0)) : "—"} hint="jitna plan ne socha tha" />
+          <Stat label="Max drawdown" value={rupees(r.max_drawdown)} hint="largest fall from a peak" />
+          <Stat label="Expected (backtest)" value={r.strategies.length && r.strategies.every((s) => s.expected !== null) ? signedRupees(r.strategies.reduce((a, s) => a + (s.expected ?? 0), 0)) : "—"} hint="what the plans expected" />
         </div>
       )}
       {r && r.curve.length > 1 && (
@@ -62,11 +62,11 @@ export function PlanResults() {
       )}
       {data && (
         <Card>
-          <CardHeader><CardTitle>Plan vs actual</CardTitle><span className="text-xs text-muted-foreground">pichhle 60 din</span></CardHeader>
+          <CardHeader><CardTitle>Plan vs actual</CardTitle><span className="text-xs text-muted-foreground">last 60 days</span></CardHeader>
           <CardContent className="p-0">
-            {!plans.length ? <Empty title="Abhi koi plan poora nahi hua">Plan approve karo. Trade band hone par uska hisaab yahan aayega.</Empty> : (
+            {!plans.length ? <Empty title="No plan has finished yet">Approve a plan. Its result appears here once the trade closes.</Empty> : (
               <Table>
-                <TableHeader><TableRow><TableHead>Din</TableHead><TableHead>Stock</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Plan entry</TableHead><TableHead className="text-right">Actual entry</TableHead><TableHead className="text-right">Plan target</TableHead><TableHead className="text-right">Actual exit</TableHead><TableHead className="text-right">Net P&L</TableHead><TableHead>Kyun</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Day</TableHead><TableHead>Stock</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Plan entry</TableHead><TableHead className="text-right">Actual entry</TableHead><TableHead className="text-right">Plan target</TableHead><TableHead className="text-right">Actual exit</TableHead><TableHead className="text-right">Net P&L</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {plans.map((p) => (
                     <TableRow key={p.id}>

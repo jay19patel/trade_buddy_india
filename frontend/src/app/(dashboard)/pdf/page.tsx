@@ -17,7 +17,7 @@ import { dateTime } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { PdfReports } from "@/lib/types";
 
-const KINDS = { all: "Sab", daily: "Daily", weekly: "Weekly" };
+const KINDS = { all: "All", daily: "Daily", weekly: "Weekly" };
 
 export default function PdfPage() {
   const { data, error, isLoading } = useApi<PdfReports>("/reports");
@@ -30,20 +30,20 @@ export default function PdfPage() {
     <>
       <PageHeader
         title="PDF Reports"
-        description="Daily report har trading din shaam ko, weekly review Saturday subah. Apne aap bante hain."
+        description="The daily report is made every trading day in the evening, the weekly review on Saturday morning. Both are automatic."
         actions={<>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => act("Daily report ban rahi hai", "/system/jobs/report.daily/run")}>Daily abhi banao</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => act("Weekly review ban raha hai", "/system/jobs/report.weekly/run")}>Weekly abhi banao</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act("The daily report is being made", "/system/jobs/report.daily/run")}>Make daily now</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => act("The weekly review is being made", "/system/jobs/report.weekly/run")}>Make weekly now</Button>
         </>}
       />
       <Tabs value={kind} onValueChange={setKind}><TabsList>{Object.entries(KINDS).map(([k, v]) => <TabsTrigger key={k} value={k} className="flex-none">{v}</TabsTrigger>)}</TabsList></Tabs>
       <LoadError error={error} />
       {isLoading && !data && <Loading rows={6} />}
-      {data && (to ? <p className="text-[13px] text-muted-foreground">Email yahan jayega: <b>{to}</b>. <Link href="/settings" className="text-primary hover:underline">Badlo</Link></p>
-        : <Notice tone="warn">Email abhi set nahi hai. <Link href="/settings" className="underline">Settings → Notifications</Link> me To aur SMTP bharo, phir yahan se bhej paoge.</Notice>)}
+      {data && (to ? <p className="text-[13px] text-muted-foreground">Emails go to: <b>{to}</b>. <Link href="/settings" className="text-primary hover:underline">Change</Link></p>
+        : <Notice tone="warn">Email is not set up yet. <Link href="/settings" className="underline">Settings → Notifications</Link>: fill in To and SMTP, then you can send reports from here.</Notice>)}
       {data && (
         <Card><CardContent className="p-0">
-          {!rows.length && <Empty title="Abhi koi PDF nahi hai">Upar “abhi banao” dabao, ya aaj shaam ke data ka intezaar karo.</Empty>}
+          {!rows.length && <Empty title="No PDFs yet">Press “Make daily now” above, or wait for the data this evening.</Empty>}
           {rows.map((r) => {
             const path = `/reports/${r.kind}/${r.day}`, file = `/api${path}.pdf`;
             return (
@@ -51,12 +51,12 @@ export default function PdfPage() {
                 <FileText className="size-5 shrink-0 text-loss" />
                 <div className="min-w-0 flex-1 basis-52 text-[13.5px]">
                   <a href={file} target="_blank" rel="noopener" className="font-medium hover:text-primary">{r.title}</a> <Badge variant={r.kind === "daily" ? "primary" : "default"}>{KINDS[r.kind]}</Badge>
-                  <p className="text-xs text-muted-foreground">Bani {dateTime(r.made_at)}{r.mailed_at ? ` · email gaya ${dateTime(r.mailed_at)}, ${r.mailed_to}` : ""}</p>
+                  <p className="text-xs text-muted-foreground">Made {dateTime(r.made_at)}{r.mailed_at ? ` · emailed ${dateTime(r.mailed_at)}, ${r.mailed_to}` : ""}</p>
                 </div>
                 <div className="flex gap-2">
-                  <Button asChild size="sm" variant="outline"><a href={file} target="_blank" rel="noopener">Dekho</a></Button>
-                  <Button asChild size="sm" variant="outline"><a href={file} download aria-label={`${r.title} download karo`}><Download /></a></Button>
-                  <Button size="sm" disabled={busy || !to} onClick={async () => { setSending(path); await act(`Email bhej diya: ${to}`, `${path}/email`); setSending(""); }}>{sending === path ? <Loader2 className="animate-spin" /> : <Mail />} Email bhejo</Button>
+                  <Button asChild size="sm" variant="outline"><a href={file} target="_blank" rel="noopener">View</a></Button>
+                  <Button asChild size="sm" variant="outline"><a href={file} download aria-label={`Download ${r.title}`}><Download /></a></Button>
+                  <Button size="sm" disabled={busy || !to} onClick={async () => { setSending(path); await act(`Email sent: ${to}`, `${path}/email`); setSending(""); }}>{sending === path ? <Loader2 className="animate-spin" /> : <Mail />} Send email</Button>
                 </div>
               </div>
             );
