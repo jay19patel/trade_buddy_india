@@ -1,4 +1,4 @@
-# Redis, the API and the Celery worker; the dashboard is deployed elsewhere. `docker compose up -d --build`
+# Redis, the API, the Celery worker and the trader; the dashboard is deployed elsewhere. `docker compose up -d --build`
 x-app: &app
   build: ./backend
   restart: unless-stopped
@@ -31,6 +31,13 @@ services:
     command: ["celery", "-A", "app.worker", "worker", "--beat", "-s", "/data/celerybeat-schedule", "--loglevel", "INFO"]
     healthcheck:
       disable: true  # the image's check asks the API
+
+  # Watches prices and deals. One of it: a second one on the same database stops by itself.
+  trader:
+    <<: *app
+    command: ["python", "-m", "app.trader"]
+    healthcheck:
+      disable: true
 
 volumes:
   tradebuddy-data:

@@ -24,6 +24,7 @@ class DonchianBreakout(Strategy):
     label = "Donchian breakout (template)"
     summary = "A close above the highest high of the last `lookback` days: buy, stop a few ATRs below."
     horizon = "swing"
+    hold = 20
     Params = TemplateParams
 
     def decide(self, ctx: Context) -> Decision:

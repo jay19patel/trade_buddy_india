@@ -27,6 +27,7 @@ from app.brokers.trips import Fill, Trip, match
 from app.core.db import kv_get, kv_set, session
 from app.core.models import BrokerCharge, BrokerOrder, BrokerTrade, EquityDay, FnoDay, Security
 from app.errors import BrokerError, Refused
+from app.market import calendar
 from app.nse.sync import today
 from app.research import prices
 
@@ -58,16 +59,16 @@ def _login() -> dict[str, Any] | None:
     return token if token and time.time() < _ends(token["at"]) else None
 
 
-def _client() -> Fyers:
+def client[T: Fyers](kind: type[T] = Fyers, pause: float = fyers.PAUSE_SECONDS) -> T:  # type: ignore[assignment]
     login = _login()
     if login is None:
         raise NotConnected("log in to FYERS first: a login lasts until 6:30 in the morning")
     if time.time() < (kv_get("broker:pause") or 0):
         raise RateLimited("FYERS asked for fewer requests: waiting a few minutes")
-    return Fyers(login["app_id"], login["token"])
+    return kind(login["app_id"], login["token"], pause=pause)
 
 
-def _heard(exc: BrokerError) -> None:
+def heard(exc: BrokerError) -> None:
     """What a refusal means for the next request."""
     if isinstance(exc, NotConnected):
         kv_set("broker:token", None)
@@ -157,7 +158,7 @@ def _held(r: dict[str, Any]) -> dict[str, Any]:
 
 def _open_now() -> bool:
     now = datetime.now(IST)
-    return now.weekday() < 5 and OPENS <= now.time() <= CLOSES
+    return calendar.has_session(now.date()) and OPENS <= now.time() <= CLOSES
 
 
 def refresh() -> str:
@@ -172,19 +173,19 @@ def refresh() -> str:
     if not _refreshing.acquire(blocking=False):
         return ""  # another page is asking
     try:
-        with _client() as client:
-            funds = {r["title"]: r["equityAmount"] for r in fyers.need(client.read("/funds"), "fund_limit")}
-            positions = [_position(r) for r in fyers.need(client.read("/positions"), "netPositions") or []]
-            held = [_held(r) for r in fyers.need(client.read("/holdings"), "holdings") or []]
-            _save_orders([fyers.order(r) for r in fyers.need(client.read("/orders"), "orderBook") or []], past=False)
-            _add(BrokerTrade, [fyers.trade(r) for r in fyers.need(client.read("/tradebook"), "tradeBook") or []])
+        with client() as api:
+            funds = {r["title"]: r["equityAmount"] for r in fyers.need(api.read("/funds"), "fund_limit")}
+            positions = [_position(r) for r in fyers.need(api.read("/positions"), "netPositions") or []]
+            held = [_held(r) for r in fyers.need(api.read("/holdings"), "holdings") or []]
+            _save_orders([fyers.order(r) for r in fyers.need(api.read("/orders"), "orderBook") or []], past=False)
+            _add(BrokerTrade, [fyers.trade(r) for r in fyers.need(api.read("/tradebook"), "tradeBook") or []])
         kv_set("broker:now", {
             "at": time.time(), "positions": positions, "holdings": [h for h in held if h["qty"]],
             "funds": {k: fyers.need(funds, title) for k, title in (("total", "Total Balance"), ("used", "Utilized Amount"), ("available", "Available Balance"))},
         })
         return ""
     except BrokerError as exc:
-        _heard(exc)
+        heard(exc)
         return str(exc)
     finally:
         _refreshing.release()
@@ -220,14 +221,14 @@ def sync_history(progress: Callable[[str], None] = lambda _: None) -> str:
     refresh()  # today, in case no page was open
     until, failed, counts = today(), [], []
     first = date(until.year - (until.month < 4) - YEARS_BACK, 4, 1)
-    with _client() as client:
+    with client() as api:
         for name, path in (("orders", "/order-history"), ("trades", "/trade-history"), ("charges", "/charges-history")):
             done = (kv_get("broker:history") or {}).get(name)
             since, n = max(first, date.fromisoformat(done) - timedelta(days=OVERLAP_DAYS)) if done else first, 0
             try:
                 for start, end in _years(since, until):
                     progress(f"{name} of {start:%b %Y} to {end:%b %Y}")
-                    rows = list(client.report(path, start, end))
+                    rows = list(api.report(path, start, end))
                     if name == "orders":
                         _save_orders([fyers.past_order(r) for r in rows], past=True)
                     elif name == "trades":
@@ -237,7 +238,7 @@ def sync_history(progress: Callable[[str], None] = lambda _: None) -> str:
                     kv_set("broker:history", (kv_get("broker:history") or {}) | {name: end.isoformat()})
                     n += len(rows)
             except BrokerError as exc:
-                _heard(exc)
+                heard(exc)
                 if isinstance(exc, NotConnected | RateLimited):
                     raise
                 failed.append(f"{name}: {exc}")

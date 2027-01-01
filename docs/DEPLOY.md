@@ -21,7 +21,7 @@ tbapis.njtechstudio.in = nginx :443 (Let's Encrypt) ──► engine 127.0.0.1:8
 |---|---|---|
 | Dashboard | Vercel, project root `frontend/` | built and served by Vercel |
 | Code | `/home/ubuntu/Projects/Celery-Strategies-Analysis` (branch `main`) | a git checkout |
-| Backend, worker, Redis | three Docker containers | `docker compose up -d` (production: no code mount, no reload) |
+| Backend, worker, trader, Redis | four Docker containers | `docker compose up -d` (production: no code mount, no reload) |
 | Database | Docker volume `celery-strategies-analysis_tradebuddy-data`, at `/data` in the container | survives rebuilds |
 | Web server | nginx, `/etc/nginx/conf.d/tbapis.njtechstudio.in.conf` | systemd `nginx` |
 | Certificates | `/etc/letsencrypt/live/tbapis.njtechstudio.in/` | certbot, renewed by `certbot.timer` |
@@ -157,7 +157,15 @@ tables are left unread. On Vercel, set the production branch to `main`.
 
 The dashboard deploys on its own: Vercel rebuilds it on every push to `main`.
 
-New database columns are added at start; there is no separate migration step.
+The database is upgraded at start (Alembic, `backend/app/migrations/`), after a copy is made beside it as
+`tradebuddy.db.before-<revision>.db`. The copy is as large as the database: delete it once the new version has
+run well. To go back, stop everything, put the copy in place of `tradebuddy.db` and run the old code.
+
+**Do not update while a position is open on a market day:** the trader is down for the build. It goes on where it was, but
+a target or time exit in between is late. A real position's stop stays with FYERS.
+
+**Real orders** need, in this order: weeks on paper; a FYERS "trading app" in place of the non-trading one, with this server's
+address registered as its static IP; a PIN of your own; `LIVE_TRADING=true` in `.env` and `docker compose up -d`.
 
 ## Day to day
 
@@ -167,8 +175,9 @@ New database columns are added at start; there is no separate migration step.
 | Engine health | `curl -s localhost:8000/api/health` |
 | Engine logs | `docker compose logs -f backend` (JSON lines; WARNING and ERROR are also on the System page) |
 | nginx logs | `/var/log/nginx/access.log`, `/var/log/nginx/error.log` |
-| Restart | `docker compose restart backend worker` |
+| Restart | `docker compose restart backend worker trader` |
 | Nothing new is downloaded | `docker compose logs --tail 100 worker`, and the jobs on the Data & system page |
+| Nothing is entered or sold | `docker compose logs --tail 100 trader`, and the notices on the Live Monitor |
 | Change nginx | edit the `.conf`, then `sudo nginx -t && sudo systemctl reload nginx` |
 | Certificates | `sudo certbot certificates` (renewal is automatic) |
 | Change the PIN | on the Settings page (stored hashed in the database; the `.env` one is only the first) |

@@ -11,8 +11,8 @@ import pytest
 from sqlmodel import select
 
 from app.core.db import session
-from app.core.models import CorporateAction, Deal, EquityDay, Fetch, FnoDay, IndexMember, Security
-from app.nse import datasets, sync
+from app.core.models import CorporateAction, Deal, EquityDay, Fetch, FnoDay, IndexMember, Metric, Security
+from app.nse import datasets, sync, validate
 from app.nse.client import NotPublished, NseClient
 from app.research import prices
 
@@ -214,3 +214,35 @@ def test_a_dividend_does_not_adjust() -> None:
 ])
 def test_what_an_actions_words_say(subject: str, factor: float) -> None:
     assert prices.stated_factor(subject) == pytest.approx(factor)
+
+
+# -- is the day whole ------------------------------------------------------------------------------
+
+
+def test_a_cut_short_file_is_refused_and_asked_for_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sync, "today", lambda: DAY)
+    with session() as s:
+        s.add(Fetch(dataset="prices", day=DAY - timedelta(days=1), status="ok", rows=3, at=0))
+        s.commit()
+    sync.sync_day(serve({"sec_bhavdata_full": bhavcopy(DAY, BOSCH)}), DAY)
+    assert statuses(DAY) == {"prices": "error"}
+    assert sync.last_trading_day() == DAY - timedelta(days=1)
+    whole = bhavcopy(DAY, BOSCH, BOSCH.replace("BOSCHLTD", "SBIN"), BOSCH.replace("BOSCHLTD", "TCS"))
+    sync.sync_day(serve({"sec_bhavdata_full": whole}), DAY)
+    assert statuses(DAY)["prices"] == "ok"
+
+
+def test_a_symbol_in_the_file_twice_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sync, "today", lambda: DAY)
+    sync.sync_day(serve({"sec_bhavdata_full": bhavcopy(DAY, BOSCH, BOSCH)}), DAY)
+    assert statuses(DAY) == {"prices": "error"}
+
+
+def test_a_large_stock_without_a_price_or_with_a_wild_one_is_told() -> None:
+    with session() as s:
+        s.add_all([IndexMember(index_name="Nifty 500", symbol=x) for x in ("X", "GONE", "WILD", "REIT")])
+        s.add(EquityDay(**row(DAY - timedelta(days=1), 100, 100).model_dump() | {"symbol": "GONE"}))
+        s.add_all([row(DAY, 100, 100), EquityDay(**row(DAY, 100, 60).model_dump() | {"symbol": "WILD"})])
+        s.add_all([Metric(symbol=x, day=DAY, kind="stock", name=x, close=1, change_1d=c) for x, c in (("X", 1), ("WILD", -40), ("SMALL", 90))])
+        s.commit()
+    assert validate.doubts(DAY) == ["No price today: GONE", "Moved 25% or more, check for a corporate action: WILD -40%"]

@@ -9,30 +9,35 @@ Each stage rests on the one before it. Update this file when a stage is done or 
 
 - NSE's daily files, downloaded on a schedule, checked, stored, adjusted for splits and bonuses.
 - Sectors against the Nifty, with their stocks; pre-open prices, short sales and ETF NAVs, kept from January 2027.
+- A trading calendar, retries every 15 minutes until the day is in, checks that each file is whole, and alerts by email or
+  Telegram.
 - Screens by holding period, ETF comparison, F&O analysis, diversification.
 
-## 1. Know whether the screens work
+## Done: ideas, a plan for the next day, and its trades
 
-Nothing here has been tested on the past, and that decides whether any later stage is worth building.
+- The market's mood, a score for each sector, and three strategies (intraday breakout, short-term trend, long trend) with a
+  backtest after costs and a held-out period.
+- A plan for the next trading day: drafted, approved by hand, entered on a time, a price or a combination, and left at the
+  stop, the target or the time. On paper, half-automatic or automatic.
+- Risk a trade and a day, positions, sectors, and the stop-everything switch.
 
-- Replay each screen day by day on stored prices: what its top 10 or 20 did next, after costs, against
-  the Nifty 500.
-- More years of history (the price files go back to 2020 at least). Include stocks since delisted, or the
-  result flatters itself: the daily files hold them, today's listing does not.
-- Indian costs in one place: STT, stamp duty, exchange and SEBI charges, GST, DP charges, slippage.
+## 1. Find a strategy that earns money
+
+On 1 January 2027 the short-term trend rule lost 2.5% a trade after costs in its held-out period (718 trades from 400 days of
+prices), so nothing is drafted from it. This decides whether real money is worth risking, and no later stage does.
+
+- Run the 1,100-day history, then the backtest: 400 days is one kind of market, and too few for the long trend.
+- Run the intraday backtest while logged in to FYERS. Until then that strategy is not validated.
+- Change one rule at a time, raise its `version`, and judge it only on the held-out part.
+- Keep each day's surveillance list and results dates from now on, so a backtest can apply them.
+- The older screens on the Stocks page are still untested.
 
 ## 2. Fundamentals, for the long term
 
 - Quarterly results and shareholding from NSE's filings: growth, margins, debt, promoter holding and pledge.
 - A long-term screen that uses them.
 
-## 3. Strategies
-
-- One file each in `backend/app/strategies/` (the interface and a template are there), one per horizon to
-  begin with, each through stage 1's test.
-- Intraday strategies need intraday prices, which NSE's daily files do not have: a broker's data feed first.
-
-## 4. Portfolio
+## 3. Portfolio
 
 Done: deposits and holdings entered by hand, a share of every deposit for each of ETFs, long term, short term, swing, intraday and
 options, risk limits per trade, stock and industry, and a list of what needs doing.
@@ -41,16 +46,21 @@ options, risk limits per trade, stock and industry, and a list of what needs doi
 - The evening email carries the "what to do" list.
 - Shares and limits set from stage 1's results; today they are rules of thumb.
 
-## 5. A broker
+## 4. A broker
 
 FYERS. Done: its account is read (balance, positions, holdings, orders, trades, charges) and every finished
 trade is analysed by day, hour, strategy, market and stock.
 
-- Orders, behind `backend/app/brokers/base.py`. FYERS takes them only from its one "trading app" per user, called from
-  a registered static IP, under SEBI's rules on retail algorithmic trading: read the current ones first.
-- Orders by hand first, then automatic; loss limits and a stop-everything switch before either.
+- Orders are written (`backend/app/brokers/fyers_orders.py`) and tested against a pretended FYERS only. Before real money: the
+  "trading app", a registered static IP, one share bought and sold by hand-confirmed order, and a contract note compared
+  with `backend/app/backtest/costs.py`.
+- Selling shares held overnight needs DDPI or an eDIS authorisation at the depository: check it is in place.
 
-## 6. Options
+## Proposed, not built
+
+A trade journal with a weekly review, a watchlist, a news summary, and the report as a PDF.
+
+## 5. Options
 
 - Strategies on the stored option history, their payoff and margin (`backend/app/options/pricing.py` has the
   arithmetic), then live.

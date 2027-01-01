@@ -44,10 +44,15 @@ export default function SystemPage() {
       {data && (
         <>
           {!data.worker.up && <Notice tone="loss">The Celery worker is not answering, so nothing is downloaded. {data.worker.error || "Start it with make dev-worker."}</Notice>}
+          {!data.trader.up && <Notice tone="warn">The trader is not running{data.trader.at ? `: last seen ${ago(data.trader.at)}` : ""}. No plan is entered or sold until you start it with make dev-trader.</Notice>}
+          {data.trader.up && data.trader.trouble && <Notice tone="loss">The trader has a problem: {data.trader.trouble}</Notice>}
           <Card>
             <CardHeader>
               <CardTitle><Cpu className="size-4 text-slate-400" /> Jobs</CardTitle>
-              <Badge variant={data.worker.up ? "profit" : "loss"}>{data.worker.up ? "Celery worker up" : "worker down"}</Badge>
+              <span className="flex gap-1.5">
+                <Badge variant={data.worker.up ? "profit" : "loss"}>{data.worker.up ? "Celery worker up" : "worker down"}</Badge>
+                <Badge variant={data.trader.up ? "profit" : "warn"}>{data.trader.up ? "trader up" : "trader down"}</Badge>
+              </span>
             </CardHeader>
             <CardContent className="p-0">
               <Table>

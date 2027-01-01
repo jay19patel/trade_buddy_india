@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, CrosshairMode, HistogramSeries, LineSeries, type AutoscaleInfo } from "lightweight-charts";
 
 import { CHART_FONT, useChartTheme } from "@/lib/theme";
 import type { DailyBar } from "@/lib/types";
@@ -15,8 +15,8 @@ function average(bars: DailyBar[], n: number) {
   });
 }
 
-/** Daily candles, split-adjusted, with volume beneath and the 50- and 200-day averages. */
-export function Candles({ bars }: { bars: DailyBar[] }) {
+/** Daily candles, split-adjusted, with volume beneath the 50- and 200-day averages, and any price levels asked for. */
+export function Candles({ bars, levels }: { bars: DailyBar[]; levels?: { price: number; title: string; tone: "entry" | "profit" | "loss" }[] }) {
   const theme = useChartTheme();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -34,6 +34,13 @@ export function Candles({ bars }: { bars: DailyBar[] }) {
     });
     candles.priceScale().applyOptions({ scaleMargins: { top: 0.05, bottom: 0.25 } });
     candles.setData(bars.map((b) => ({ time: b.day, open: b.open, high: b.high, low: b.low, close: b.close })));
+    // A level above or below every bar is still shown.
+    if (levels) candles.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+      const info = original();
+      const prices = levels.map((l) => l.price);
+      return info?.priceRange ? { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, ...prices), maxValue: Math.max(info.priceRange.maxValue, ...prices) } } : info;
+    } });
+    for (const l of levels ?? []) candles.createPriceLine({ price: l.price, title: l.title, color: theme[l.tone], lineWidth: 1, lineStyle: 2, axisLabelVisible: true });
     const volume = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "volume", color: theme.border, lastValueVisible: false, priceLineVisible: false });
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     volume.setData(bars.map((b) => ({ time: b.day, value: b.volume })));
@@ -43,6 +50,6 @@ export function Candles({ bars }: { bars: DailyBar[] }) {
     }
     chart.timeScale().fitContent();
     return () => chart.remove();
-  }, [bars, theme]);
+  }, [bars, levels, theme]);
   return <div ref={box} className="h-[420px] w-full" />;
 }

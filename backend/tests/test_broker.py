@@ -77,7 +77,7 @@ class Server:
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
     fake, init = Server(), Fyers.__init__
-    monkeypatch.setattr(Fyers, "__init__", lambda self, app_id, token="": init(self, app_id, token, httpx.MockTransport(fake), 0))
+    monkeypatch.setattr(Fyers, "__init__", lambda self, app_id, token="", **_: init(self, app_id, token, httpx.MockTransport(fake), 0))
     monkeypatch.setattr(account, "today", lambda: TODAY)
     monkeypatch.setattr(holdings, "today", lambda: TODAY)
     settings.save(settings.apply_changes(settings.load(), {"fyers_app_id": "APP-100", "fyers_secret": "s3cret"}))

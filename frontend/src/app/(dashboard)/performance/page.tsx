@@ -11,7 +11,8 @@ import { NoTrades, TradesGaps, useTrades } from "@/components/analysis/source";
 import { TradesTable } from "@/components/analysis/trades-table";
 import { Breakdown, Chips, HourBars, Kpis, MonthCalendar, PnlHistory } from "@/components/analysis/views";
 import { BrokerNotice, useBroker } from "@/components/broker/connect";
-import { PageHeader } from "@/components/shared/page";
+import { PlanResults } from "@/components/trade/results";
+import { PageHeader, SectionLabel } from "@/components/shared/page";
 import { Empty, LoadError, Loading } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -117,6 +118,8 @@ export default function PerformancePage() {
   return (
     <>
       <PageHeader title="Performance" description="Every finished trade after charges: by day, hour, strategy, market and stock." actions={tabs} />
+      <PlanResults />
+      <SectionLabel title="Your FYERS account" hint="everything traded there, by this app or by hand" />
       <LoadError error={error} />
       {b?.demo && <BrokerNotice b={b} />}
       {isLoading && <Loading rows={6} />}

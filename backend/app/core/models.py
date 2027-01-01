@@ -200,6 +200,18 @@ class BoardMeeting(SQLModel, table=True):
     purpose: str = Field(primary_key=True)
 
 
+class CalendarDay(SQLModel, table=True):
+    """A day that is not what its weekday says: NSE's holidays, and what the owner entered."""
+
+    day: date = Field(primary_key=True)
+    name: str
+    kind: str  # closed | special (a short session, as at Diwali) | full (trading on a weekend, say)
+    opens: str | None = None  # a special session's times, "18:00"; None until NSE says
+    closes: str | None = None
+    nse: bool = False  # NSE lists it
+    by_hand: bool = False  # the owner changed it: NSE's list no longer does
+
+
 # -- the owner's own money ------------------------------------------------------------------------
 
 
@@ -322,3 +334,132 @@ class Metric(SQLModel, table=True):
     swing: float | None = None
     short_term: float | None = None
     long_term: float | None = None
+
+
+# -- ideas, plans and trades ----------------------------------------------------------------------
+
+
+class BacktestTrade(SQLModel, table=True):
+    """One trade a strategy's rules would have made in the past, before costs, on adjusted prices."""
+
+    strategy: str = Field(primary_key=True)
+    symbol: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)  # the evening it was decided on
+    version: int
+    entry: float
+    stop: float
+    exit: float
+    exit_day: date
+    reason: str  # target | stop | time | ended
+    held_out: bool  # in the last part of the period, which no rule was fitted to
+
+
+class Idea(SQLModel, table=True):
+    """What a strategy says of a stock for the next trading day, with the owner's size and its odds as of then."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    day: date = Field(index=True)  # the data it is read from
+    for_day: date = Field(index=True)
+    horizon: str  # intraday | swing | long_term
+    strategy: str
+    symbol: str = Field(index=True)
+    name: str
+    sector: str = ""
+    score: float
+    close: float
+    entry: float
+    low: float
+    high: float
+    stop: float
+    target: float
+    target2: float
+    qty: int
+    hold: int  # sessions
+    profit: float  # rupees at the first target, after costs
+    loss: float  # rupees at the stop, after costs: negative
+    costs: float
+    past_trades: int
+    win_rate: float | None = None  # None: not enough past trades, or never tested
+    expected: float | None = None  # rupees a trade, on average, after costs
+    tested: bool = False
+    reasons: Any = Field(sa_column=Column(JSON))
+    risk: str = ""
+    invalid: str = ""
+
+
+class TradePlan(SQLModel, table=True):
+    """One trade from draft to close. Its status is moved only by `plans.move`, which keeps the history."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    day: date = Field(index=True)  # the trading day it may be entered on
+    created: float
+    symbol: str = Field(index=True)
+    ticker: str  # the broker's name for it: NSE:SBIN-EQ
+    sector: str = ""
+    horizon: str
+    strategy: str
+    status: str = Field(index=True)
+    mode: str = ""  # paper | semi | live: fixed when it is triggered
+    paper_id: int | None = None  # a real trade's: the paper trade it copies
+    trigger: str  # time | price | combined
+    at: str = "10:00"  # a time trigger's
+    since: str = "09:30"  # a price is watched from here
+    until: str = "14:30"  # and the plan expires here
+    level: float | None = None  # the price to cross
+    volume_x: float = 1.5  # a combined trigger's candle volume over its average
+    with_index: bool = True  # and the NIFTY future above its average price of the day
+    low: float
+    high: float  # never bought above this
+    stop: float
+    target: float
+    target2: float
+    trail: bool = False
+    qty: int
+    exit_by: str | None = None  # an intraday plan's, "15:00"
+    hold: int = 1  # sessions
+    expected: float | None = None
+    news: str = ""  # what the company announced since the plan was made
+    confirmed: bool = False  # semi: the owner said yes
+    close_asked: bool = False  # the owner wants out now
+    triggered_at: float | None = None
+    opened_at: float | None = None
+    closed_at: float | None = None
+    held: int = 0  # shares bought and not sold
+    bought: int = 0
+    entry_price: float | None = None
+    exit_price: float | None = None
+    stop_now: float | None = None  # after trailing
+    last: float | None = None
+    last_at: float | None = None
+    charges: float = 0
+    pnl: float | None = None  # after charges, once closed
+    reason: str = ""  # of the last change
+
+
+class PlanEvent(SQLModel, table=True):
+    """The audit log: every change of a plan, every order, every setting that lets money move."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    plan_id: int | None = Field(default=None, index=True)  # None: about all of them
+    at: float = Field(index=True)
+    status: str
+    reason: str
+
+
+class PlanOrder(SQLModel, table=True):
+    """An order, written down before it is sent. Its key is made from the plan, so it cannot be sent twice."""
+
+    key: str = Field(primary_key=True)  # letters and digits: it is the broker's order tag too
+    plan_id: int = Field(index=True)
+    leg: str  # entry | stop | exit | outside (sold in FYERS, not by this app)
+    mode: str
+    side: str
+    qty: int
+    limit: float
+    trigger: float | None = None  # a stop order's
+    at: float
+    status: str  # sending | open | filled | cancelled | rejected
+    broker_id: str = ""
+    filled: int = 0
+    price: float | None = None
+    message: str = ""

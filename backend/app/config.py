@@ -25,6 +25,11 @@ class Config(BaseSettings):
     # The dashboard PIN until it is changed from the Settings page (then it is an Argon2 hash in the
     # database and this value stops mattering).
     auth_pin: str = DEFAULT_AUTH_PIN
+    # Telegram alerts: the bot's token from @BotFather, and the chat it writes to.
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    # Real orders, semi-automatic or automatic, are impossible while this is false.
+    live_trading: bool = False
     session_days: int = 7
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 

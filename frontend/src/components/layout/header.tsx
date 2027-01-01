@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 
 import { ALL_NAV, isActive } from "@/components/layout/nav";
+import { ModeBadge } from "@/components/trade/shared";
 import { NotificationsBell } from "@/components/layout/notifications-bell";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -59,6 +60,7 @@ export function Header() {
 
         <div className="flex-1" />
 
+        <ModeBadge />
         <NotificationsBell />
 
         <Button variant="outline" size="icon-sm" onClick={lock} title="Lock the dashboard" className="rounded-full" aria-label="Lock">

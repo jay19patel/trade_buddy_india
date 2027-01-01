@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "sqlmodel>=0.0.22",
+    "alembic>=1.14",
     "httpx>=0.28.0",
     "pydantic-settings>=2.0.0",
     "argon2-cffi>=25.1.0",
@@ -26,6 +27,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.migrations" = ["*.mako"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

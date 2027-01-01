@@ -1,99 +1,142 @@
 # TradeBuddy
 
-Research on the Indian market, on the way to algorithmic trading in it. Every day it downloads what NSE
-publishes, stores it, and turns it into screens for stocks, ETFs, and futures and options.
+Indian stock market ke liye research aur trade planning. Roz market band hone ke baad ye NSE ka data leta hai, market, sectors
+aur stocks ko dekhta hai, aur **agle trading day ka plan** banata hai: kya kharidna hai, kis price par, stop loss kahan, target kahan,
+aur kyun. Jo plan tum approve karte ho, sirf wahi chalta hai.
 
-It reads your FYERS account (balance, positions, orders, trades) but does not trade: nothing in it can
-place an order. What comes next, and in what order, is in
-[docs/ROADMAP.md](docs/ROADMAP.md).
+**Shuru me sab kuch PAPER mode me hai: paisa nakli, price asli.** Broker ko koi order nahi jaata.
 
-- **backend/**: FastAPI (the API) and a Celery worker (the daily jobs). SQLite, Redis as the queue.
+> Ye rules par bani research hai, salah nahi. Loss ho sakta hai. Backtest achha ho tab bhi future me profit pakka nahi hota.
+
+- **backend/**: FastAPI (API), Celery worker (roz ke jobs), aur trader (live price dekhkar trade karta hai). SQLite aur Redis.
 - **frontend/**: Next.js 16, TypeScript, Tailwind, shadcn/ui.
 
-## Quick start
+## Setup (pehli baar)
 
-Needs Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 20.9+, and Redis on port 6379
-(`brew install redis && brew services start redis`).
+Chahiye: Python 3.13 aur [uv](https://docs.astral.sh/uv/), Node 20.9+, aur Redis port 6379 par
+(Ubuntu: `sudo apt install redis-server`, Mac: `brew install redis && brew services start redis`).
 
 ```bash
-cp .env.example .env      # set AUTH_PIN
+cp .env.example .env      # AUTH_PIN badlo
 make install
-make dev                  # API :8000, Celery worker, dashboard :3000
+make dev                  # API :8000, worker, trader, dashboard :3000
 ```
 
-Open **http://localhost:3000**, unlock with the PIN, go to **Data & system** and run "Download the last
-400 days" once. It takes about 20 minutes: files are asked for one at a time. After that the schedule
-keeps it current while the worker runs.
+1. **http://localhost:3000** kholo aur PIN dalo.
+2. **Data & system** page par "Download the last 400 days" ek baar chalao. Lagbhag 20 minute lagte hain.
+3. Wahin "Replay the strategies on past prices" (backtest) chalao, phir "Make the next day's ideas and drafts again".
+4. **Settings → Trading** me apna capital aur risk dalo.
+5. FYERS jodo (neeche). Live price wahin se aata hai, isliye paper trading ke liye bhi login chahiye.
+6. Telegram alert ke liye `.env` me `TELEGRAM_BOT_TOKEN` aur `TELEGRAM_CHAT_ID` dalo, restart karo, phir Settings → Notifications me on karo.
 
-## The pages
+Long-term rule ka backtest karna ho to "Download the prices of the last 1100 days" bhi ek baar chalao. Isme lagbhag ek ghanta lagta hai
+aur tab tak doosre jobs rukte hain, isliye weekend par chalao.
 
-| Page | What it answers |
+### FYERS jodna
+
+1. [myapi.fyers.in](https://myapi.fyers.in/dashboard) par app banao. **Paper mode ke liye non-trading app lo:** usse order ja hi nahi sakta.
+   Redirect URL me `http://localhost:3000/settings` dalo, ya jo FYERS bataye.
+2. **Settings → FYERS** me App ID, App Secret aur wahi redirect URL save karo.
+3. **Log in to FYERS** dabao. FYERS ka login roz subah 6:30 par khatam hota hai, isliye **ye roz subah karna hai**.
+
+App Secret aur din ka token database me rehte hain, bina encryption ke. API inhe kabhi nahi dikhata. `backend/data/` kisi ko mat do.
+
+## Roz kaise use karein
+
+| Time | Kya hota hai | Tum kya karo |
+|---|---|---|
+| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report Telegram ya email par | **Aaj Ka Report** padho. **Trade Plan** me Approve, Edit ya Reject karo |
+| 08:45 | Login, live price, trader aur company news ka check | FYERS login karo. Alert me news ho to plan dobara dekho |
+| 09:15 | Approved plans ARMED hote hain | **Live Monitor** dekho |
+| Din me | Trigger par entry, phir stop, target ya time par exit | SEMI-AUTO me 5 minute ke andar Confirm dabao |
+| 15:00 | Intraday trades band | |
+| 15:15 ke baad | Din ka hisaab aata hai | **Performance** me plan vs actual dekho |
+
+Jo plan approve nahi hua, wo kabhi nahi chalta. Data purana ya adhura ho to naya plan nahi banta.
+
+### Plan ke status
+
+`DRAFT → APPROVED → ARMED → TRIGGERED → ORDER_PLACED → OPEN → CLOSED`. Iske alawa `SKIPPED` (jaise gap up, ya limit lag gayi), `EXPIRED`,
+`CANCELLED` aur `FAILED`. Har badlav ka time aur reason plan ki History me hai.
+
+### "Not validated" aur "Not enough history"
+
+- **Not validated:** is rule ka backtest nahi hua. Intraday rule ko 5-minute candles chahiye, isliye uska backtest FYERS login ke saath hi hota hai.
+- **Not enough history:** backtest hua, par alag rakhe period me 30 se kam trades mile.
+- **Loss wala rule:** backtest me paisa gawaya ho to us rule se koi draft nahi banta. 1 January 2027 ko short-term rule isi haal me tha.
+
+## Teen modes
+
+| Mode | Kya hota hai | Kya chahiye |
+|---|---|---|
+| **PAPER** | Nakli trade: live price, slippage aur charges ke saath | kuch nahi, yahi default hai |
+| **SEMI-AUTO** | Paper trade, aur entry par alert. Confirm dabane par wahi trade FYERS me bhi | `LIVE_TRADING=true`, apna PIN, likhkar confirm |
+| **LIVE AUTO** | Har paper trade apne aap FYERS me bhi, utni hi quantity me | upar ka sab, aur 30 trading days ke paper results |
+
+**Paper trade har mode me chalta hai, asli trade uske saath alag record hota hai:**
+
+- Yahan se paper trade becho, ya uska stop, target ya time aaye, to FYERS wala bhi bikta hai. Sirf asli wala bechoge to paper chalta rahega.
+- FYERS ke mobile app se becha to sirf asli trade band hota hai, us price par, "closed in FYERS" ke saath. Paper apne stop, target ya time tak chalta hai.
+- FYERS me khud khole hue trades Live Monitor par nahi aate.
+- Usi company ke apne purane shares mobile se bechoge to app unhe is trade ki sale maan lega.
+
+Asli orders se pehle: FYERS ka **trading app** (non-trading app se order nahi jaata), registered **static IP**, aur delivery shares bechne
+ke liye DDPI ya eDIS. **Asli order ka code abhi sirf nakli FYERS ke saath test hua hai.** Pehla asli order 1 share ka SEMI-AUTO me karo.
+
+**SAB BAND KARO** (Live Monitor) turant naye trades rokta hai, aur chaho to khule positions bhi bech deta hai. Din ki loss limit lagne par naye
+trades apne aap band ho jaate hain.
+
+Asli position ka stop order FYERS ke paas hota hai, app band ho tab bhi. **Lekin target aur time exit sirf app chalne par hote hain,** aur
+overnight position ka stop roz subah app hi lagata hai. Isliye market ke time app aur internet chalu rakho.
+
+## Pages
+
+| Page | Kaam |
 |---|---|
-| Dashboard | The balance, today's positions, what needs doing, and the month's calendar, on one page |
-| Portfolio | How much is available for ETFs, long term, short term, swing, intraday and options, and what needs doing today, this week, this month |
-| Positions | What does FYERS say I hold: open and closed today, and the shares in demat |
-| Orders | Every FYERS order and what became of it |
-| Performance | Where do I make and lose money? By day, weekday, hour, strategy, market, side and stock |
-| Market | How did the market close? Indices, breadth, sectors, FII and DII flows, large deals |
-| Market | How did the market close? Indices, breadth, sectors, FII and DII flows, unusual volume, pre-open gaps, large deals |
-| Stocks | What is worth looking at? Four screens: intraday, swing, short term, long term; and every stock. A heatmap by sector, and which sector and strategy indices lead or lag the Nifty with each stock against its sector |
-| ETFs | Which ETF follows what, which is the most traded, how each has done, and its price over its NAV |
-| Options | Every F&O underlying: open interest, put/call, max pain, implied volatility, and its chain |
-| Diversify | Do my holdings really differ, or are they one bet? |
-| Data & system | What is stored, when each job ran and will run, the event log |
+| Aaj Ka Report | Market mood, top sectors, kal kya karna hai |
+| Ideas | Intraday, Short term, Long term ke setups, chart aur reasons ke saath |
+| Trade Plan | Agle trading day ka plan: approve, edit, reject |
+| Live Monitor | Live price, P&L, confirm, kill switch, mode, audit log |
+| Performance | Paper aur asli results alag, plan vs actual, aur FYERS account ke saare trades |
+| Dashboard, Portfolio, Positions, Orders | Tumhara paisa aur FYERS account |
+| Market, Stocks, ETFs, Options, Diversify | Research. Sectors ka score Stocks → Sectors me hai |
+| Data & system | Data, jobs, errors. Har job yahan se dobara chala sakte ho |
+| Settings | Capital, risk, time, holidays, alerts, FYERS, PIN |
 
-**The screens are where to look, not what to buy.** None has been backtested. The only fundamental in the
-data is the P/E, so the long-term screen says nothing about debt, growth or cash flow.
+Trading capital (Settings) aur Portfolio page ka paisa alag hain: Portfolio tum haath se bharte ho.
 
-**The portfolio is entered by hand.** Every amount you add is split between the buckets by your percentages;
-trades are priced at the last close, and nothing is copied into it from FYERS. Its split and risk
-limits are rules of thumb, and all of them can be changed or ignored.
+## Dikkat aaye to
 
-## Connecting FYERS
-
-1. At [myapi.fyers.in](https://myapi.fyers.in/dashboard) create a **non-trading app**. FYERS gives it your
-   account's data and refuses it orders, so it needs no static IP. As its redirect URL use this dashboard's
-   own `http://localhost:3000/settings` if FYERS accepts it, else the one FYERS suggests.
-2. On **Settings → FYERS** save the App ID, the App Secret and the same redirect URL.
-3. Press **Log in to FYERS**. With the dashboard's own URL that is all; with FYERS' page, paste back the
-   address it ended on. FYERS ends every login at 6:30 in the morning, so this is once a day.
-
-After a login the past is read: this financial year and the two before it. Each evening at 19:30 adds the
-day. The App Secret and the day's token are in the database, unencrypted and never returned by the API: keep
-`backend/data/` to yourself.
-
-A finished trade is one closing order matched against the oldest shares or contracts open. Its strategy is
-the tag you gave the order, else how long it was held. Commodity and currency trades use the value FYERS
-reports. For tax, use FYERS' own reports.
-
-## The data
-
-All from NSE's own published files. The files are kept as served in `backend/data/nse/`, so anything
-not read today can be read later without downloading again.
-
-| Data | History |
+| Dikkat | Kya karein |
 |---|---|
-| Price, volume and delivery of every stock, SME and ETF | yes |
-| Every index with P/E, P/B, yield, and India VIX | yes |
-| Every futures and options contract | yes, from July 2024 |
-| Index and stock derivative positions of FIIs, DIIs, clients and pros | yes |
-| Splits, bonuses, dividends, rights | the past 14 months and what is announced |
-| FII and DII cash flows, bulk and block deals, short sales, pre-open prices, ETF NAVs | builds up from the first download |
-| Listings, industries, the stocks in each sector and strategy index, P/E, market cap, surveillance, F&O ban, board meetings | latest only |
+| "Data not available" ya "Data purana hai" | Data & system me dekho kaunsi file nahi aayi. Worker chal raha hai? "Download the day's NSE data" chalao |
+| "Trader nahi chal raha" | `make dev-trader`. Server par: `docker compose logs trader` |
+| "no live prices" | FYERS login khatam. Settings → FYERS se dobara login karo |
+| Koi plan nahi bana | Mood weak hai, koi setup pass nahi hua, ya rule backtest me loss me hai. Ideas page par reason likha hai |
+| Plan SKIPPED hua | Trade Plan me History kholo. Aam reason: gap up, price zone se bahar, loss limit |
+| "not known whether FYERS took the order" | FYERS app me khud dekho. Ye app wahi order dobara nahi bhejta, sirf dhoondta hai |
+| Plan FAILED, shares abhi bhi hain | FYERS app se khud becho. Ye app us position ko ab nahi dekhta |
+| Setting badli par ideas wahi hain | Data & system me "Make the next day's ideas and drafts again" chalao |
+| Redis error | Redis chalu karo, phir `make dev` |
 
-**Schedule (IST):** 18:45, 20:45, 22:45 and 07:15 every day. A run fetches only what is missing, looking
-back 10 days, so a late file or a machine that was off is caught up. With daily reports on, you get
-one email once the day is in.
+## Data
 
-NSE's website terms cover this data's use. Reading it for your own research is one thing; before you
-republish it, sell anything built on it, or trade other people's money with it, get NSE's data licence.
+Sab NSE ki apni files se. Har file jaisi aayi waisi `backend/data/nse/` me rakhi jaati hai. Trading din par 18:30 se 22:00 tak har 15 minute
+me missing files maangi jaati hain, phir 22:45 aur 07:15 par. 22:00 tak na aaye to alert aata hai, aur purani file kabhi nayi ki jagah
+nahi lagti. NSE ki holidays roz padhi jaati hain. Special session ya badlav Settings → Calendar me dalo.
+
+Backtest me ye nahi hai: purani ASM/GSM list, results ki purani dates, aur (intraday me) NIFTY VWAP ka rule. Charges ke rates
+`backend/app/backtest/costs.py` me hain. Apne contract note se milao.
+
+NSE ki website ki terms is data par lagti hain. Apni research alag baat hai. Ise republish karne, bechne, ya doosron ka paisa trade karne
+se pehle NSE ka data licence lo.
 
 ## Development
 
 ```bash
 make check      # ruff, eslint, tsc, pytest, vitest
-make docker     # Redis, API and worker in Docker
+make docker     # Redis, API, worker aur trader Docker me
 ```
 
-API docs, after unlocking: http://127.0.0.1:8000/api/docs. How the code is laid out, and the rules it
-keeps: [CLAUDE.md](CLAUDE.md). Putting it on a server: [docs/DEPLOY.md](docs/DEPLOY.md).
+API docs (unlock ke baad): http://127.0.0.1:8000/api/docs. Code kaise bana hai: [CLAUDE.md](CLAUDE.md). Aage ka plan:
+[docs/ROADMAP.md](docs/ROADMAP.md). Server par lagana: [docs/DEPLOY.md](docs/DEPLOY.md).

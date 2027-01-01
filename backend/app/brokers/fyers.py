@@ -1,5 +1,5 @@
-"""The only code that talks to FYERS (API v3, https://fyers.in/api-docs/v3/). It reads and nothing else:
-there is no call here that places, changes or cancels an order.
+"""The only code that talks to FYERS (API v3, https://fyers.in/api-docs/v3/), with `fyers_orders.py`. This
+file reads and nothing else: there is no call here that places, changes or cancels an order.
 
 One request at a time with a pause, well under FYERS' 10 a second and 200 a minute: going over the
 minute's limit more than three times in a day blocks the account for the rest of it.
@@ -19,11 +19,14 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.errors import BrokerError
+from app.errors import BrokerError, BrokerTimeout
 
 BASE = "https://api-t1.fyers.in/api/v3"
+DATA = "https://api-t1.fyers.in/data"
 IST = ZoneInfo("Asia/Kolkata")
 PAUSE_SECONDS = 0.35
+DATA_PAUSE_SECONDS = 1.3  # the free plan allows 50 a minute for prices
+QUOTES = 50  # symbols a request
 PAGE = 100  # FYERS' own default
 MAX_PAGES = 500
 
@@ -60,12 +63,12 @@ class Fyers:
     def __exit__(self, *_: object) -> None:
         self._http.close()
 
-    def _send(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    def _send(self, method: str, path: str, base: str = BASE, **kwargs: Any) -> dict[str, Any]:
         time.sleep(self._pause)
         try:
-            res = self._http.request(method, f"{BASE}{path}", **kwargs)
+            res = self._http.request(method, f"{base}{path}", **kwargs)
         except httpx.HTTPError as exc:
-            raise BrokerError(f"FYERS could not be reached: {type(exc).__name__}") from exc
+            raise BrokerTimeout(f"FYERS could not be reached: {type(exc).__name__}") from exc
         try:
             body = res.json()
         except ValueError:
@@ -77,6 +80,8 @@ class Fyers:
             raise RateLimited(f"FYERS says too many requests: {said}")
         if res.status_code == 401 or code in TOKEN_CODES:
             raise NotConnected(f"FYERS did not accept the login: {said}")
+        if res.status_code >= 500 or code == 201:  # 201: made, not acknowledged
+            raise BrokerTimeout(f"FYERS gave no clear answer: {said}")
         if res.status_code >= 400 or body.get("s") != "ok":
             raise BrokerError(f"FYERS refused {path}: {said}")
         return body
@@ -88,7 +93,26 @@ class Fyers:
         return str(need(body, "access_token"))
 
     def read(self, path: str, **params: str | int) -> dict[str, Any]:
-        return self._send("GET", path, params=params, headers={"Authorization": f"{self._app_id}:{self._token}"})
+        return self._send("GET", path, params=params, headers=self._auth)
+
+    @property
+    def _auth(self) -> dict[str, str]:
+        return {"Authorization": f"{self._app_id}:{self._token}"}
+
+    def quotes(self, symbols: list[str]) -> dict[str, dict[str, Any]]:
+        """What each symbol trades at now; one FYERS does not know is left out."""
+        out = {}
+        for i in range(0, len(symbols), QUOTES):
+            body = self._send("GET", "/quotes", DATA, params={"symbols": ",".join(symbols[i:i + QUOTES])}, headers=self._auth)
+            out.update({r["n"]: r["v"] for r in need(body, "d") if r.get("s") == "ok"})
+        return out
+
+    def candles(self, symbol: str, minutes: int, since: date, until: date) -> list[list[float]]:
+        """[start, open, high, low, close, volume] each, oldest first; the running one is the last. At most 100 days."""
+        body = self._send("GET", "/history", DATA, headers=self._auth, params={
+            "symbol": symbol, "resolution": str(minutes), "date_format": 1, "range_from": since.isoformat(), "range_to": until.isoformat(), "cont_flag": 1,
+        })
+        return need(body, "candles") or []
 
     def report(self, path: str, since: date, until: date) -> Iterator[dict[str, Any]]:
         for page in range(1, MAX_PAGES + 1):

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from kombu.exceptions import OperationalError
 from sqlmodel import col, select
 
-from app import settings, worker
+from app import plans, settings, worker
 from app.core.db import session
 from app.core.models import EventLog
 from app.errors import NotFound, Refused, Unavailable
@@ -36,7 +36,7 @@ def _worker() -> dict[str, Any]:
 def status(request: Request) -> dict[str, Any]:
     return {
         "started_at": request.app.state.started_at, "uptime_seconds": round(time.time() - request.app.state.started_at),
-        "dashboards": request.app.state.hub.clients, "worker": _worker(), "jobs": worker.status(), "datasets": views.coverage(),
+        "dashboards": request.app.state.hub.clients, "worker": _worker(), "trader": plans.trader(), "jobs": worker.status(), "datasets": views.coverage(),
         "notifications": notifier.enabled(settings.load()),
     }
 

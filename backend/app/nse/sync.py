@@ -10,29 +10,25 @@ from __future__ import annotations
 import gzip
 import logging
 import time
-from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from collections.abc import Callable, Collection
+from datetime import date, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from sqlmodel import col, func, select
 
 from app.config import get_config
 from app.core.db import session
 from app.core.models import Fetch
+from app.market.calendar import today
+from app.nse import validate
 from app.nse.client import NotPublished, NseClient
 from app.nse.datasets import DAILY, LAST_DAY, LATEST, Dataset
 
 log = logging.getLogger(__name__)
 
-IST = ZoneInfo("Asia/Kolkata")
 # NSE serves an older file for a day it has none of. On the day itself, or the next, that may only mean
 # "not yet"; two days on it means the market was closed.
 CLOSED_AFTER_DAYS = 2
-
-
-def today() -> date:
-    return datetime.now(IST).date()
 
 
 def raw_path(dataset: str, day: date, ext: str) -> Path:
@@ -59,6 +55,8 @@ def fetch(client: NseClient, ds: Dataset, day: date) -> str:
         rows = ds.read(raw, day)
         if not rows and not ds.empty_ok:
             raise ValueError("the file has no rows")
+        if ds in DAILY:
+            validate.refuse(ds.name, rows, day)
         with session() as s:
             if rows:
                 ds.store(s, rows)
@@ -79,7 +77,8 @@ def _status(day: date) -> dict[str, str]:
         return {f.dataset: f.status for f in s.exec(select(Fetch).where(Fetch.day == day)).all()}
 
 
-def sync_day(client: NseClient, day: date) -> None:
+def sync_day(client: NseClient, day: date, names: Collection[str] = ()) -> None:
+    """The day's files that are not in yet; only those of `names` when given."""
     have = _status(day)
     first = DAILY[0]
     if have.get(first.name) == "closed":
@@ -91,8 +90,32 @@ def sync_day(client: NseClient, day: date) -> None:
         if status != "ok":
             return
     for ds in DAILY[1:]:
-        if have.get(ds.name) != "ok" and day >= ds.since:
+        if have.get(ds.name) != "ok" and day >= ds.since and (not names or ds.name in names):
             fetch(client, ds, day)
+
+
+def history(days: int, names: Collection[str], client: NseClient, progress: Callable[[str], None] = lambda _: None) -> str:
+    """Older days for the backtest: these files only, and the splits and bonuses of the whole period first,
+    as without them an old price cannot be compared with today's."""
+    end = today()
+    for ds in (d for d in LATEST if d.name.endswith("_actions")):
+        for back in range(0, days, 400):  # NSE's list is asked for about fourteen months at a time
+            rows = ds.read(client.get(ds.url(end - timedelta(days=back))), end)
+            with session() as s:
+                if rows:
+                    ds.store(s, rows)
+                s.commit()
+    for back in range(days):
+        sync_day(client, end - timedelta(days=back), names)
+        if back % 10 == 9:
+            progress(f"{back + 1} of {days} days")
+    return f"prices of the last {days} days are in"
+
+
+def missing(day: date, names: Collection[str] = ()) -> list[str]:
+    """The day's files that are not in yet; only those of `names` when given."""
+    have = _status(day)
+    return [ds.label for ds in DAILY if day >= ds.since and (not names or ds.name in names) and have.get(ds.name) != "ok"]
 
 
 def last_trading_day() -> date | None:

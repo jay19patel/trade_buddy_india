@@ -7,18 +7,24 @@ worker writes, and a writer that finds the other writing waits (`busy_timeout`) 
 from __future__ import annotations
 
 import fcntl
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event
+from alembic import command
+from alembic.config import Config as AlembicConfig
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import event, inspect
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.core import models  # noqa: F401 - registers the tables
 
 _engine: Engine | None = None
+MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 
 
 def init_db(path: str) -> Engine:
@@ -48,30 +54,30 @@ def init_db(path: str) -> Engine:
     else:
         with Path(f"{path}.init.lock").open("w") as lock:  # the API and the worker may start together
             fcntl.flock(lock, fcntl.LOCK_EX)
-            SQLModel.metadata.create_all(engine)
-            _add_missing_columns(engine)
+            _migrate(engine, path)
     _engine = engine
     return engine
 
 
-def _add_missing_columns(engine: Engine) -> None:
-    """`create_all` makes missing tables, never missing columns. A column added to a model later is
-    added here to an existing database, with its default, so an upgrade needs no manual step."""
-    from sqlalchemy import inspect, text
-
-    inspector = inspect(engine)
+def _migrate(engine: Engine, path: str) -> None:
+    """Bring the tables up to the newest revision. A database with anything in it is copied first."""
+    cfg = AlembicConfig()
+    cfg.set_main_option("script_location", str(MIGRATIONS))
+    with engine.connect() as conn:
+        now, newest = MigrationContext.configure(conn).get_current_revision(), ScriptDirectory.from_config(cfg).get_current_head()
+        in_use = bool(inspect(conn).get_table_names())
+    if now == newest:
+        return
+    if in_use:
+        source, copy = sqlite3.connect(path), sqlite3.connect(f"{path}.before-{newest}.db")
+        try:
+            source.backup(copy)  # consistent even with a write-ahead log beside the file
+        finally:
+            source.close()
+            copy.close()
     with engine.begin() as conn:
-        for table in SQLModel.metadata.sorted_tables:
-            if not inspector.has_table(table.name):
-                continue
-            have = {c["name"] for c in inspector.get_columns(table.name)}
-            for column in table.columns:
-                if column.name in have:
-                    continue
-                default = column.default.arg if column.default is not None and not callable(column.default.arg) else None
-                literal = "" if default is None else f" DEFAULT {default!r}" if isinstance(default, str) else f" DEFAULT {default}"
-                ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {column.type.compile(engine.dialect)}{literal}'
-                conn.execute(text(ddl))
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
 
 
 def maintain(pages: int = 4000) -> dict[str, int]:

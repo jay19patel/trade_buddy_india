@@ -1,55 +1,48 @@
-"""What a broker will have to do. None is implemented yet: this is the interface the first Indian
-broker is written against (docs/ROADMAP.md).
+"""What a broker has to do for the trader (`app.trader`). A broker never decides anything.
 
-A broker never decides anything; it fills or refuses. It is idempotent on `client_order_id` and raises
-`BrokerTimeout` (never `BrokerError`) when it cannot tell whether an order exists.
+An order is known by its `key`, which is made from the plan and written down before it is sent. When a
+broker cannot tell whether an order exists it raises `BrokerTimeout`: the trader then looks the key up, and
+never sends it again.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Protocol
 
 
 @dataclass(frozen=True)
-class Account:
-    broker: str
-    equity: float  # cash plus open positions marked to market, in rupees
-    available: float
-    margin_used: float
-
-
-@dataclass(frozen=True)
 class Order:
-    client_order_id: str
-    symbol: str
+    key: str
+    symbol: str  # NSE:SBIN-EQ
     side: str  # buy | sell
     qty: int
-    limit_price: float  # the worst price accepted
+    limit: float  # the worst price accepted; a stop order has none of its own
+    intraday: bool
+    stop: float | None = None  # a stop order: dealt once the price is here
 
 
 @dataclass(frozen=True)
-class Fill:
-    client_order_id: str
-    qty: int
-    price: float
-    charges: float
-    exchange_id: str = ""
+class State:
+    status: str  # open | filled | cancelled | rejected
+    filled: int = 0
+    price: float | None = None  # the average it filled at
+    broker_id: str = ""
+    message: str = ""
 
 
 class Broker(Protocol):
-    name: str
+    def place(self, order: Order) -> State: ...
 
-    def not_ready(self) -> str:
-        """Why this broker cannot take orders right now, or ""."""
+    def look(self, order: Order, broker_id: str) -> State | None:
+        """What became of it; None when the broker never had it."""
         ...
 
-    async def account(self) -> Account: ...
-
-    async def execute(self, order: Order) -> Fill:
-        """Fill now at `limit_price` or better, or raise BrokerError. A partial fill returns the filled quantity."""
+    def past(self, order: Order, broker_id: str, day: date) -> State | None:
+        """How an order of an earlier day ended."""
         ...
 
-    async def lookup(self, client_order_id: str) -> Fill | None:
-        """The fill of an order sent earlier, or None when the broker never filled it."""
+    def cancel(self, order: Order, broker_id: str) -> State:
+        """Ask for it to be cancelled, and say what it is now: it may have filled first."""
         ...

@@ -7,7 +7,7 @@ Few on purpose: every field is a decision the owner can make well. Secrets are n
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -15,12 +15,15 @@ from app.core.db import kv_get, kv_set
 from app.errors import SettingsError
 
 SECRET_FIELDS = ("email_smtp_pass", "fyers_secret")
+TIMES = ("market_opens", "fno_closes", "market_closes", "auction_ends")  # in the order they come
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
 
 
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    notify_telegram: bool = False  # the bot's token and the chat are in .env
     notify_email: bool = False
     email_to: str = Field("", max_length=500)
     email_smtp_host: str = Field("", max_length=253)
@@ -28,6 +31,23 @@ class Settings(BaseModel):
     email_smtp_user: str = Field("", max_length=200)
     email_smtp_pass: str = Field("", max_length=200)
     daily_report: bool = True  # sent once a day's data is in and the research has run on it
+
+    # The trade plan: what may be risked, and how.
+    mode: Literal["paper", "semi", "live"] = "paper"  # changed only through `risk.set_mode`
+    capital: float = Field(100_000, ge=1_000, le=100_000_000)
+    trade_risk_pct: float = Field(1.0, ge=0.1, le=5)
+    day_loss_pct: float = Field(2.0, ge=0.1, le=10)
+    max_positions: int = Field(5, ge=1, le=20)
+    max_per_sector: int = Field(2, ge=1, le=20)
+    min_turnover_cr: float = Field(10, ge=1, le=1000)
+    intraday_exit: str = Field("15:00", pattern=HHMM)
+    trail: bool = False  # at the first target move the stop to the entry and go on to the second
+
+    # The cash market's day. Stocks traded in F&O stop earlier, for a closing auction.
+    market_opens: str = Field("09:15", pattern=HHMM)
+    fno_closes: str = Field("15:15", pattern=HHMM)
+    market_closes: str = Field("15:30", pattern=HHMM)
+    auction_ends: str = Field("15:35", pattern=HHMM)
 
     fyers_app_id: str = Field("", max_length=60)
     fyers_secret: str = Field("", max_length=200)
@@ -64,14 +84,20 @@ def _message(exc: ValidationError) -> str:
 
 
 def apply_changes(current: Settings, changes: dict[str, Any]) -> Settings:
+    if "mode" in changes:
+        raise SettingsError("mode: it is changed on the Live Monitor page, with its own checks")
     unknown = set(changes) - set(Settings.model_fields)
     if unknown:
         raise SettingsError(f"unknown setting(s): {', '.join(sorted(unknown))}")
     kept = {k: v for k, v in changes.items() if k not in SECRET_FIELDS or str(v or "").strip()}
     try:
-        return Settings.model_validate(current.model_dump() | kept)
+        new = Settings.model_validate(current.model_dump() | kept)
     except ValidationError as exc:
         raise SettingsError(_message(exc)) from exc
+    times = [getattr(new, name) for name in TIMES]
+    if times != sorted(times):
+        raise SettingsError("market times: they must run from the opening, through the F&O stocks' close and the market's close, to the auction's end")
+    return new
 
 
 def from_stored(values: dict[str, Any]) -> Settings:

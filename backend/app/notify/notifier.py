@@ -1,4 +1,4 @@
-"""Notifications by email. A failed send is logged, never retried in a loop and never turned
+"""Notifications by email and Telegram. A failed send is logged, never retried in a loop and never turned
 into another notification."""
 
 from __future__ import annotations
@@ -9,11 +9,16 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
+import httpx
+
+from app.config import get_config
 from app.settings import Settings
 
 log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs each address, and Telegram's has the token in it
 
 SMTP_TIMEOUT = 20
+TELEGRAM_MAX = 4096  # characters in one message
 
 
 class NotifyError(Exception):
@@ -21,19 +26,42 @@ class NotifyError(Exception):
 
 
 def enabled(s: Settings) -> list[str]:
-    return ["email"] if s.notify_email and s.email_smtp_host and s.email_recipients else []
+    cfg = get_config()
+    on = {
+        "email": s.notify_email and s.email_smtp_host and s.email_recipients,
+        "telegram": s.notify_telegram and cfg.telegram_bot_token and cfg.telegram_chat_id,
+    }
+    return [channel for channel, ready in on.items() if ready]
 
 
 def send(s: Settings, subject: str, text: str) -> dict[str, str]:
-    """By email, when it is on and complete. Returns channel -> "ok" or the error."""
-    if not enabled(s):
-        return {}
+    """By every channel that is on and complete. Returns channel -> "ok" or the error."""
+    results = {}
+    for channel in enabled(s):
+        try:
+            if channel == "email":
+                _email(s, f"TradeBuddy · {subject}", text)
+            else:
+                _telegram(f"TradeBuddy · {subject}\n\n{text}")
+            results[channel] = "ok"
+        except NotifyError as exc:
+            log.warning("notify_failed channel=%s error=%s", channel, exc)
+            results[channel] = str(exc)
+    return results
+
+
+def _telegram(text: str) -> None:
+    cfg = get_config()
     try:
-        _email(s, f"TradeBuddy · {subject}", text)
-    except NotifyError as exc:
-        log.warning("notify_failed channel=email error=%s", exc)
-        return {"email": str(exc)}
-    return {"email": "ok"}
+        res = httpx.post(
+            f"https://api.telegram.org/bot{cfg.telegram_bot_token}/sendMessage",
+            json={"chat_id": cfg.telegram_chat_id, "text": text[:TELEGRAM_MAX]}, timeout=20,
+        )
+    except httpx.HTTPError as exc:
+        raise NotifyError(f"telegram could not be reached: {type(exc).__name__}") from None  # its text has the address, and so the token
+    if res.status_code != 200:
+        why = {401: "the bot token is wrong", 404: "the bot token is wrong", 400: "the chat ID is wrong, or the chat was never started", 403: "the bot is blocked in this chat"}
+        raise NotifyError(f"telegram refused: {why.get(res.status_code, f'HTTP {res.status_code}')}")
 
 
 def _email(s: Settings, subject: str, text: str) -> None:

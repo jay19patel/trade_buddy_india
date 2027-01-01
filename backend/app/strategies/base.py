@@ -37,6 +37,12 @@ class Decision:
     entry: float | None = None  # the close it decided on
     stop: float | None = None
     target: float | None = None
+    target2: float | None = None  # where it goes on to when the stop is trailed
+    low: float | None = None  # the entry zone: bought at no less and no more
+    high: float | None = None
+    reasons: tuple[str, ...] = ()
+    risk: str = ""  # what most often goes wrong with it
+    invalid: str = ""  # what would make the idea wrong before it is bought
 
 
 def none(reason: str) -> Decision:
@@ -49,6 +55,8 @@ class Strategy(ABC):
     label: ClassVar[str]
     summary: ClassVar[str]
     horizon: ClassVar[str]  # intraday | swing | short_term | long_term
+    hold: ClassVar[int]  # sessions it is held at most
+    breakout: ClassVar[bool] = False  # bought as the price rises through `entry`; else anywhere in its zone
     Params: ClassVar[type[Params]] = Params
 
     def __init__(self, params: dict[str, Any] | None = None) -> None:

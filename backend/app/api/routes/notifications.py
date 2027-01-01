@@ -1,6 +1,6 @@
 """The dashboard's notifications: the stored events worth telling someone about, read or unread.
 
-They are the event log itself (kept 30 days), filtered to a day's data arriving and a job failing —
+They are the event log itself (kept 30 days), filtered to a day's data arriving, late or odd, a job failing, and a trade —
 so nothing is recorded twice, and a notification is there even for an event that fired while no
 dashboard was open."""
 
@@ -18,7 +18,7 @@ from app.core.models import EventLog
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
-TYPES = ("DataReady", "JobFailed")
+TYPES = ("DataReady", "DataLate", "DataDoubts", "JobFailed", "TradeAlert")
 NOTIFIABLE = col(EventLog.type).in_(TYPES)
 UNREAD = col(EventLog.read_at).is_(None)
 

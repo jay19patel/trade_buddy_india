@@ -165,6 +165,16 @@ def test_a_job_is_not_queued_for_a_worker_that_is_not_there(client: TestClient) 
     assert client.post("/api/system/jobs/nope/run").status_code == 404
 
 
+def test_the_calendar_is_edited_and_a_bad_time_is_refused(client: TestClient) -> None:
+    login(client)
+    assert client.get("/api/calendar").json()["next_trading_day"]
+    day = {"day": "2099-01-03", "name": "Budget", "kind": "full"}  # a Saturday
+    assert "2099-01-03" in [d["day"] for d in client.post("/api/calendar", json=day).json()["days"]]
+    assert client.post("/api/calendar", json=day | {"kind": "special", "opens": "25:00", "closes": "26:00"}).status_code == 422
+    assert client.delete("/api/calendar/2099-01-03").status_code == 200
+    assert client.delete("/api/calendar/2099-01-03").status_code == 404
+
+
 def test_the_research_pages_answer_before_any_data_and_name_what_is_missing(client: TestClient) -> None:
     login(client)
     for path in ("market", "sectors", "strategies", "tape", "screens", "stocks", "heatmap", "etfs", "fno"):

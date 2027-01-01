@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 
 const KIND: Record<string, { title: string; icon: LucideIcon; tone: string }> = {
   DataReady: { title: "New market data", icon: CircleCheck, tone: "bg-profit-soft text-profit" },
+  DataLate: { title: "NSE data is late", icon: AlertTriangle, tone: "bg-warn-soft text-amber-900" },
+  DataDoubts: { title: "Check the day's data", icon: AlertTriangle, tone: "bg-warn-soft text-amber-900" },
   JobFailed: { title: "A job failed", icon: AlertTriangle, tone: "bg-loss-soft text-loss" },
 };
 

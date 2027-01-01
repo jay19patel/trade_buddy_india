@@ -12,7 +12,8 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as clock
 from typing import Any
 
 from celery import Celery
@@ -20,22 +21,30 @@ from celery.schedules import crontab
 from celery.signals import worker_init
 from sqlmodel import col, delete, select
 
-from app import settings
+from app import morning, plans, settings
+from app.backtest import engine, intraday
 from app.brokers import account
 from app.config import get_config
 from app.core import logstore
 from app.core.db import init_db, kv_get, kv_set, maintain, session
 from app.core.events import publish
 from app.core.models import EventLog, JobRun
+from app.market import calendar
 from app.notify import notifier
-from app.nse import datasets, sync
+from app.nse import datasets, sync, validate
 from app.nse.client import NseClient
-from app.research import compute, report
+from app.research import compute, ideas, report
 
 RECENT_DAYS = 10  # what a nightly run looks back over: a late file, a missed night, a long weekend (further after a longer gap)
 BACKFILL_DAYS = 400  # what the research reads
+HISTORY_DAYS = 1100  # what a backtest of a year-long holding needs
 EVENT_DAYS = 30
 RUN_DAYS = 90
+LATE = clock(22, 0)  # a trading day's files that are not in by now are told of
+# What the day's news and report stand on. The F&O and participants' files are waited for, but hold nothing up.
+ESSENTIAL = ("prices", "adjusted_closes", "indices")
+
+log = logging.getLogger(__name__)
 
 celery = Celery("tradebuddy", broker=get_config().redis_url)
 celery.conf.update(
@@ -55,20 +64,30 @@ class Job:
     crontab: crontab | None = None  # None: only by hand
 
 
-# NSE posts the day's files between about 18:00 and 20:00 and corrects some later. A run that finds
-# everything already here costs a few requests; the morning one catches what the evening ones missed.
+# NSE posts the day's files between about 18:00 and 20:00 and corrects some later. From 18:30 only what is
+# missing is asked for, until it is here; 22:45 and 07:15 are full runs, for the lists and what came late.
 JOBS = {
-    "nse.daily": Job("Download the day's NSE data and rebuild the research", "18:45, 20:45, 22:45 and 07:15 every day",
-                     crontab(minute="45", hour="18,20,22", app=celery)),
+    "nse.daily": Job("Download the day's NSE data and rebuild the research", "every 15 minutes from 18:30 to 22:00 until the day is in, then 22:45 and 07:15",
+                     crontab(minute="45", hour="22", app=celery)),
     "nse.pre_open": Job("Download the pre-open auction's prices", "09:12, Monday to Friday", crontab(minute="12", hour="9", day_of_week="mon-fri", app=celery)),
     "nse.backfill": Job(f"Download the last {BACKFILL_DAYS} days", "by hand, once"),
+    "nse.history": Job(f"Download the prices of the last {HISTORY_DAYS} days, for the backtest", "by hand, once, in the evening or at a weekend: about an hour"),
     "research.rebuild": Job("Rebuild the research from the stored data", "after each download"),
     "broker.history": Job("Read past orders, trades and charges from FYERS", "19:30 every day, and after each login",
                           crontab(minute="30", hour="19", app=celery)),
+    "plan.rebuild": Job("Make the next day's ideas and drafts again", "after each new day's data; by hand after changing a limit"),
+    "plan.morning": Job("Check the plan, the login, the prices and the news before the market opens", "08:45, Monday to Friday",
+                        crontab(minute="45", hour="8", day_of_week="mon-fri", app=celery)),
+    "backtest": Job("Replay the strategies on past prices", "10:00 on Sunday; intraday ones only while logged in to FYERS", crontab(minute="0", hour="10", day_of_week="sun", app=celery)),
     "maintenance": Job("Prune old events, compact the database", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
 }
 celery.conf.beat_schedule = {name: {"task": name, "schedule": job.crontab} for name, job in JOBS.items() if job.crontab} | {
     "nse.daily.morning": {"task": "nse.daily", "schedule": crontab(minute="15", hour="7", app=celery)},
+} | {
+    f"nse.daily.evening.{i}": {"task": "nse.daily", "schedule": when, "kwargs": {"retry": True}}
+    for i, when in enumerate((
+        crontab(minute="30,45", hour="18", app=celery), crontab(minute="*/15", hour="19-21", app=celery), crontab(minute="0", hour="22", app=celery),
+    ))
 }
 
 
@@ -116,16 +135,27 @@ def record(job: str, func: Callable[[Callable[[str], None]], str]) -> str:
     return result
 
 
+def _plan() -> str:
+    return f"{ideas.build()}; {plans.draft()}"
+
+
 def _rebuild() -> str:
-    """The research, and once per new trading day the news of it."""
+    """The research, and once per new trading day the news of it, when what it stands on is all in."""
     result = compute.rebuild()
     day = sync.last_trading_day()
-    if day and kv_get("research:day") != day.isoformat():
+    if day and kv_get("research:day") != day.isoformat() and not sync.missing(day, ESSENTIAL):
+        try:
+            result += f"; {_plan()}"
+        except Exception as exc:  # the day's report still goes out; the System page shows this
+            log.exception("plan_failed")
+            result += f"; no plan: {type(exc).__name__}"
         kv_set("research:day", day.isoformat())
         publish("DataReady", f"NSE data for {day:%d %b %Y} is in: {result}", day=day.isoformat())
+        if doubts := validate.doubts(day):
+            publish("DataDoubts", f"{day:%d %b %Y}: {'; '.join(doubts)}", "warning")
         s = settings.load()
         if s.daily_report:
-            notifier.send(s, "Daily report", report.build())
+            notifier.send(s, "Daily report", "\n".join([report.build(), *doubts]))
     else:
         publish("ResearchRebuilt", result)
     return result
@@ -140,14 +170,66 @@ def _download(days: int, progress: Callable[[str], None]) -> str:
     return f"{got}; {done}"
 
 
+def _now() -> datetime:
+    return datetime.now(calendar.IST)
+
+
+def _ask_again(today: date) -> bool:
+    """Ask for the files of today that are missing, and only those. Whether any came."""
+    before = sync.missing(today)
+    client = NseClient()
+    try:
+        sync.sync_day(client, today)
+    finally:
+        client.close()
+    return sync.missing(today) != before
+
+
+def _tell_if_late() -> None:
+    """Once a day, when the evening's tries are over and a file is still not here."""
+    now = _now()
+    today = now.date()
+    if now.time() < LATE or kv_get("late:day") == today.isoformat() or not calendar.has_session(today) or not (missing := sync.missing(today)):
+        return
+    kv_set("late:day", today.isoformat())
+    text = f"Not in by {LATE:%H:%M} for {today:%d %b %Y}: {', '.join(missing)}. It is tried again at 22:45 and 07:15."
+    if sync.missing(today, ESSENTIAL):
+        text += " No report is made for the day until then."
+    publish("DataLate", text, "error")
+    notifier.send(settings.load(), "NSE data is late", text)
+
+
 @celery.task(name="nse.daily")
-def daily() -> None:
-    record("nse.daily", lambda progress: _download(sync.days_to_look_back(RECENT_DAYS, BACKFILL_DAYS), progress))
+def daily(retry: bool = False) -> None:
+    """A `retry` is one of the evening's: it does nothing once the day is in, or on a holiday."""
+    today = _now().date()
+    if retry and (not calendar.has_session(today) or not sync.missing(today)):
+        return
+
+    def run(progress: Callable[[str], None]) -> str:
+        if retry and not _ask_again(today):
+            return f"not published yet: {', '.join(sync.missing(today))}"
+        return _download(sync.days_to_look_back(RECENT_DAYS, BACKFILL_DAYS), progress)
+    try:
+        record("nse.daily", run)
+    finally:
+        _tell_if_late()
 
 
 @celery.task(name="nse.backfill")
 def backfill() -> None:
     record("nse.backfill", lambda progress: _download(BACKFILL_DAYS, progress))
+
+
+@celery.task(name="nse.history")
+def history() -> None:
+    def run(progress: Callable[[str], None]) -> str:
+        client = NseClient()
+        try:
+            return sync.history(HISTORY_DAYS, ESSENTIAL, client, progress)
+        finally:
+            client.close()
+    record("nse.history", run)
 
 
 @celery.task(name="nse.pre_open")
@@ -168,6 +250,30 @@ def pre_open() -> None:
 @celery.task(name="research.rebuild")
 def rebuild() -> None:
     record("research.rebuild", lambda _: _rebuild())
+
+
+@celery.task(name="plan.rebuild")
+def rebuild_plan() -> None:
+    def run(_: Any) -> str:
+        result = _plan()
+        publish("PlanChanged", result)
+        return result
+    record("plan.rebuild", run)
+
+
+@celery.task(name="plan.morning")
+def morning_check() -> None:
+    if calendar.has_session(_now().date()):
+        record("plan.morning", lambda _: morning.check())
+
+
+@celery.task(name="backtest")
+def backtest() -> None:
+    def run(progress: Callable[[str], None]) -> str:
+        result = f"{engine.run(progress)}; {intraday.run(progress)}"
+        publish("PlanChanged", result)
+        return result
+    record("backtest", run)
 
 
 @celery.task(name="broker.history")

@@ -3,11 +3,11 @@
 ## System Purpose
 
 TradeBuddy downloads what NSE publishes every day, stores it, and turns it into research on Indian
-stocks, ETFs, and futures and options. It is the first stage of an algorithmic trading system for the
-Indian market; `docs/ROADMAP.md` is the plan and is kept current. **It cannot trade: the
-broker, FYERS, is only read.**
+stocks, ETFs, and futures and options. From that it makes ideas and a trade plan for the next trading day,
+and enters and leaves what the owner approved. `docs/ROADMAP.md` is the plan and is kept current. **Trades are
+on paper by default; a real order needs `LIVE_TRADING=true`, a mode chosen with typed words, and an approved plan.**
 
-- `backend/`: FastAPI on port 8000, and one Celery worker with its beat. SQLite through SQLModel. Redis
+- `backend/`: FastAPI on port 8000, one Celery worker with its beat, and one trader process. SQLite through SQLModel. Redis
   is only Celery's queue.
 - `frontend/`: Next.js 16 (App Router, TypeScript), Tailwind v4, shadcn/ui, SWR, recharts,
   lightweight-charts. Port 3000; it proxies `/api` to the backend, and the live WebSocket connects to
@@ -21,23 +21,32 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
    Celery worker (worker.py: schedule, JobRun) ─► research/compute ─► Metric table ◄────────┘
                                                        │
                               research/views ─► api/routes/research ─► dashboard
+   worker, evening: research/ideas ─► Idea ─► plans.draft ─► TradePlan (DRAFT) ─► the owner approves (API)
+   app/trader.py, every 3 s: FYERS quotes ─► triggers ─► risk.refuse ─► paper.py | fyers_orders.py ─► TradePlan, PlanOrder
    core/events.publish ─► EventLog table ─► EventHub (API follows the table) ─► /ws
 ```
 
 - `app/worker.py`: every job, its schedule, and the record of its runs.
 - `app/nse/client.py`: the only code that talks to NSE. `datasets.py`: every report, where it is, how it
-  is read and where it goes. `sync.py`: which days are missing.
+  is read and where it goes. `sync.py`: which days are missing. `validate.py`: whether a file is whole.
 - `app/research/`: `prices.py` (split-adjusted bars; the only way prices are read for analysis),
   `compute.py` (the `Metric` table), `screens.py` (the horizon screens), `portfolio.py`, `insights.py` (what the
   numbers say of the market, a sector or a stock, and their past record), `views.py` (what the pages read), `report.py` (the evening message).
 - `app/holdings.py`: the owner's money, entered by hand: deposits split between buckets, positions, what each is worth, and what needs
   doing. Rows are kept as dealt; splits are applied on reading. The API writes them, never the worker.
+- `app/research/mood.py`, `ideas.py`: the market's mood, and what each strategy says of the Nifty 500 tonight, sized for the owner.
+- `app/backtest/`: `costs.py` (every charge), `engine.py` (daily replay and each strategy's record), `intraday.py` (on FYERS' 5-minute candles).
+- `app/plans.py`: a plan's life; `plans.move` is the only way its status changes. `app/triggers.py`: when to enter and leave. Pure.
+- `app/risk.py`: the stop-everything switch, the limits, and which mode is allowed. `app/trader.py`: the process that deals.
+  Every plan is dealt on paper; in semi and live `plans.copy` puts a real trade (`TradePlan.paper_id`) beside each one entered.
+- `app/morning.py`: the 08:45 check.
 - `app/options/pricing.py`: payoff, probability, Black-Scholes, implied volatility. Pure.
+- `app/market/calendar.py`: which days trade and when, and the next one. NSE's holidays, with the owner's changes over them.
 - `app/market/indicators.py`: EMA, RSI, ATR, supertrend, MACD, volatility. Pure, on plain lists.
-- `app/brokers/`: `fyers.py` (the only code that talks to FYERS, and it only reads), `account.py` (the daily login,
+- `app/brokers/`: `fyers.py` (reads FYERS), `fyers_orders.py` (the only code that can place or cancel an order), `paper.py` (pretended orders), `account.py` (the daily login,
   the stored copy of the account, what the pages read), `trips.py` (fills matched into finished trades; pure).
-- `app/brokers/base.py`, `app/strategies/`: the interfaces later stages are written against. Nothing calls
-  them yet.
+- `app/brokers/base.py`, `app/strategies/`: the interfaces brokers and strategies are written against.
+- `app/migrations/`: every change to the tables (Alembic), applied at start after a copy of the database is made.
 - `app/core/`: `db.py`, `models.py` (every table), `events.py`, `logstore.py` (warnings and errors kept in
   the event log), `security.py` (PIN, sessions).
 
@@ -49,26 +58,34 @@ Enforced by tests (`backend/tests`).
    file whose own date differs from the day asked for is never stored.
 2. **A changed format is an error**, recorded and notified, never silent zeros.
 3. **Idempotent.** A dataset-day that is `ok` is not fetched again; every other one is retried within the
-   window. One bad file never stops the rest, and what did arrive is still researched.
+   window. One bad file never stops the rest, and what did arrive is still researched. The day's news and report wait
+   until its prices, adjusted closes and indices are all in.
 4. **Raw is kept.** Tables hold what traded; the file is kept as served. Adjustment happens on reading.
 5. **Splits and bonuses adjust, by NSE's own restated close,** only on a date its corporate actions name, or
    where the price file's previous close is not the last one stored (a consolidation during a suspension).
 6. **Absent over wrong.** Too little history gives None and a dash, never a number; a stock without a
    number a screen needs does not pass it.
-7. **One worker, one process.** It is the one writer of market data.
+7. **One worker, one trader, one process each.** The worker is the one writer of market data, the trader of orders.
 8. **Gentle.** One request at a time, with a pause. No headers or tricks to get past a refusal.
 9. **Private by default.** Every `/api` route and `/ws` needs the PIN session unless in `PUBLIC_PATHS`.
 10. **Secrets stay in the process.** No endpoint returns one.
-11. **The broker is read, never dealt with.** No code path places, changes or cancels an order until the roadmap's
-    loss limits and stop-everything switch exist. A login needs the `state` this app made; a rate limit stops the asking.
+11. **Orders have one door.** `trader.broker` alone imports `fyers_orders.py`, and never for a paper plan. Every entry passes
+    `risk.refuse` first. A login needs the `state` this app made; a rate limit stops the asking.
 12. **Screens say what they are.** Untested research is labelled so wherever it is shown.
+13. **An order is sent once.** Its key is made from its plan and stored before it is sent. One whose fate is unknown is looked
+    up, never sent again and never assumed.
+14. **Paper leads, one way.** A paper trade's end ends its real copy; what happens in FYERS ends only the real one. What was sold
+    there outside this app is written down as a sale (leg `outside`) before this app sells, so nothing is sold twice.
+15. **No claim without a record.** Odds come from the held-out part of a backtest, after costs, from 30 trades up; else the page
+    says "Not enough history" or "Not validated". A strategy that lost there is not drafted.
 
 ## Extension Points
 
 - **A dataset:** a reader and a line in `nse/datasets.py` (`DAILY`, `LATEST` or `LAST_DAY`), a table in
   `core/models.py`, and a test on a few lines in NSE's own format.
+- **A table or column:** change `core/models.py`, then `make migration m="..."` and read what it wrote. Never edit an old revision.
 - **A screen:** an entry in `SCREENS` and a column of the same name on `Metric`. The page follows.
-- **A strategy:** copy `strategies/_template.py`.
+- **A strategy:** copy `strategies/_template.py`, and raise its `version` when its rule changes: old results then no longer count.
 - **A job:** a task and an entry in `JOBS` in `worker.py`. The System page follows.
 - **A page:** a folder under `frontend/src/app/(dashboard)/`, an entry in `components/layout/nav.ts`, reads
   via `useApi()`, writes via `api()`. If an event makes its data stale, add it in `lib/live.tsx`.
@@ -77,12 +94,12 @@ Enforced by tests (`backend/tests`).
 
 ```bash
 make install               # .venv with the backend, npm install for the dashboard
-make dev                   # API :8000, worker, dashboard :3000 (dev-backend / dev-worker / dev-frontend alone)
+make dev                   # API :8000, worker, trader, dashboard :3000 (dev-backend / dev-worker / dev-trader / dev-frontend alone)
 make check                 # ruff, eslint, tsc, pytest, vitest
 make docker                # Redis, API and worker in Docker
 ```
 
-The worker does not reload: restart it after changing backend code.
+The worker and the trader do not reload: restart them after changing backend code.
 
 ## Change Rules
 

@@ -106,6 +106,8 @@ export interface ExpectedRange {
 
 export interface Sector extends IndexRow {
   phase: Phase | null;
+  /** 0 to 100: its average rank among the others. */
+  score: Num;
   lean: Lean;
   reading: string;
   /** Here a rise is against the Nifty. */
@@ -482,6 +484,7 @@ export interface SystemStatus {
   uptime_seconds: number;
   dashboards: number;
   worker: { up: boolean; error: string };
+  trader: TraderState;
   jobs: JobStatus[];
   datasets: DatasetStatus[];
   notifications: string[];
@@ -489,7 +492,216 @@ export interface SystemStatus {
 
 export type LiveEvent = Omit<AppNotification, "read_at">;
 
+export interface CalendarDay {
+  day: string;
+  name: string;
+  kind: "closed" | "special" | "full";
+  opens: string | null;
+  closes: string | null;
+  nse: boolean;
+  by_hand: boolean;
+}
+
+export interface Calendar {
+  today: string;
+  open_today: boolean;
+  next_trading_day: string;
+  days: CalendarDay[];
+}
+
 export interface SettingsResponse {
   values: Record<string, unknown>;
   limits: Record<string, { minimum?: number; maximum?: number }>;
+}
+
+export type Horizon = "intraday" | "swing" | "long_term";
+export type Mode = "paper" | "semi" | "live";
+
+export interface Idea {
+  id: number;
+  day: string;
+  for_day: string;
+  horizon: Horizon;
+  strategy: string;
+  symbol: string;
+  name: string;
+  sector: string;
+  score: number;
+  close: number;
+  entry: number;
+  low: number;
+  high: number;
+  stop: number;
+  target: number;
+  target2: number;
+  qty: number;
+  hold: number;
+  /** Rupees after costs: at the first target, and at the stop (negative). */
+  profit: number;
+  loss: number;
+  costs: number;
+  past_trades: number;
+  win_rate: Num;
+  expected: Num;
+  tested: boolean;
+  reasons: string[];
+  risk: string;
+  invalid: string;
+}
+
+interface PastTrades {
+  trades: number;
+  win_rate: Num;
+  net_pct: Num;
+}
+
+export interface StrategyRecord {
+  name: string;
+  label: string;
+  summary: string;
+  horizon: Horizon;
+  tested: boolean;
+  note: string;
+  from: string | null;
+  to: string | null;
+  all: PastTrades;
+  held_out: PastTrades;
+  enough: boolean;
+  paused: boolean;
+}
+
+export interface MarketMood {
+  mood: "bullish" | "bearish" | "sideways";
+  score: number;
+  parts: { name: string; points: Num; text: string }[];
+  max_trades: number;
+  advice: string;
+}
+
+export interface Ideas {
+  day: string | null;
+  for_day: string | null;
+  stale: boolean;
+  mood: MarketMood | null;
+  refused: Record<string, number>;
+  ideas: Idea[];
+  strategies: StrategyRecord[];
+}
+
+export interface PlanEvent {
+  id: number;
+  plan_id: number | null;
+  at: number;
+  status: string;
+  reason: string;
+}
+
+export type PlanStatus = "DRAFT" | "APPROVED" | "ARMED" | "TRIGGERED" | "ORDER_PLACED" | "OPEN" | "CLOSED" | "SKIPPED" | "EXPIRED" | "CANCELLED" | "FAILED";
+
+export interface TradePlan {
+  id: number;
+  day: string;
+  symbol: string;
+  sector: string;
+  horizon: Horizon;
+  strategy: string;
+  status: PlanStatus;
+  mode: Mode | "";
+  /** A real trade's: the paper trade it copies. */
+  paper_id: number | null;
+  trigger: "time" | "price" | "combined";
+  at: string;
+  since: string;
+  until: string;
+  level: Num;
+  volume_x: number;
+  with_index: boolean;
+  low: number;
+  high: number;
+  stop: number;
+  target: number;
+  target2: number;
+  trail: boolean;
+  qty: number;
+  exit_by: string | null;
+  hold: number;
+  expected: Num;
+  news: string;
+  confirmed: boolean;
+  close_asked: boolean;
+  held: number;
+  bought: number;
+  entry_price: Num;
+  exit_price: Num;
+  stop_now: Num;
+  last: Num;
+  last_at: Num;
+  closed_at: Num;
+  charges: number;
+  pnl: Num;
+  reason: string;
+  risk_rupees: number;
+  reward_rupees: number;
+  events: PlanEvent[];
+}
+
+export interface Plans {
+  day: string;
+  plans: TradePlan[];
+}
+
+export interface PlanOrder {
+  key: string;
+  plan_id: number;
+  leg: "entry" | "stop" | "exit" | "outside";
+  mode: Mode;
+  side: "buy" | "sell";
+  qty: number;
+  limit: number;
+  trigger: Num;
+  at: number;
+  status: string;
+  filled: number;
+  price: Num;
+  message: string;
+}
+
+export interface TraderState {
+  up: boolean;
+  at: number | null;
+  trouble: string;
+}
+
+export interface LiveTrading {
+  mode: Mode;
+  stopped: boolean;
+  pnl: number;
+  limit: number;
+  limit_hit: boolean;
+  most: number;
+  open: number;
+  paper_days: number;
+  paper_days_needed: number;
+  /** Why a mode is not available yet; "" when it is. */
+  not_allowed: { semi: string; live: string };
+  typed: { semi: string; live: string };
+  trader: TraderState;
+  plans: TradePlan[];
+  orders: PlanOrder[];
+  log: PlanEvent[];
+}
+
+interface ResultSum {
+  trades: number;
+  win_rate: Num;
+  pnl: number;
+  max_drawdown: number;
+  curve: { at: number; total: number }[];
+  strategies: { strategy: string; trades: number; won: number; pnl: number; expected: Num }[];
+}
+
+export interface TradeResults {
+  paper: ResultSum;
+  real: ResultSum;
+  plans: TradePlan[];
 }

@@ -1,4 +1,4 @@
-import { Activity, Bell, CalendarDays, CandlestickChart, Coins, Layers, LayoutDashboard, LineChart, PieChart, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Bell, ClipboardCheck, Lightbulb, Newspaper, Radio, CalendarDays, CandlestickChart, Coins, Layers, LayoutDashboard, LineChart, PieChart, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -10,6 +10,15 @@ export interface NavItem {
 
 // The phone's tab bar shows the first four.
 export const NAV: { group: string; items: NavItem[] }[] = [
+  {
+    group: "Trading",
+    items: [
+      { href: "/report", label: "Aaj Ka Report", icon: Newspaper, tint: "bg-[#007aff]" },
+      { href: "/ideas", label: "Ideas", icon: Lightbulb, tint: "bg-[#ff9500]" },
+      { href: "/plan", label: "Trade Plan", icon: ClipboardCheck, tint: "bg-[#34c759]" },
+      { href: "/monitor", label: "Live Monitor", icon: Radio, tint: "bg-[#ff2d55]" },
+    ],
+  },
   {
     group: "My money",
     items: [

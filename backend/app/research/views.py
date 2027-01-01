@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+import statistics
+from collections.abc import Collection, Iterable, Sequence
 from datetime import date, timedelta
 from functools import lru_cache
 from typing import Any
@@ -32,7 +33,7 @@ from app.nse import datasets
 from app.nse.sync import last_trading_day, read_raw, today
 from app.research import insights, prices
 from app.research.compute import BENCHMARK, HISTORY_DAYS, beta
-from app.research.screens import SCREENS
+from app.research.screens import SCREENS, percentiles
 
 HEADLINE = ["Nifty 50", "Nifty Bank", "Nifty Midcap 150", "Nifty Smallcap 250", "Nifty 500", "India VIX"]
 SECTORS = [
@@ -195,6 +196,11 @@ PHASES = {
 }
 
 
+def _median(values: Iterable[float | None]) -> float | None:
+    known = [v for v in values if v is not None]
+    return statistics.median(known) if known else None
+
+
 def sectors(names: Collection[str] = tuple(datasets.SECTOR_FILES)) -> dict[str, Any]:
     """Each of these indices, the sectors unless others are named, against the Nifty, and what its stocks are doing."""
     day = last_trading_day()
@@ -206,7 +212,8 @@ def sectors(names: Collection[str] = tuple(datasets.SECTOR_FILES)) -> dict[str, 
     with session() as s:
         for name, m in s.exec(select(IndexMember.index_name, Metric).join(Metric, col(Metric.symbol) == col(IndexMember.symbol))):
             members.setdefault(name, []).append(m)
-    out = []
+    out: list[dict[str, Any]] = []
+    raw: list[list[float | None]] = []
     for name in names:
         if name not in history:
             continue
@@ -215,6 +222,11 @@ def sectors(names: Collection[str] = tuple(datasets.SECTOR_FILES)) -> dict[str, 
         now, stocks = phases[-1] if phases else None, members.get(name, [])
         measured = [m for m in stocks if m.sma50 is not None]
         above = sum(m.close > m.sma50 for m in measured)  # type: ignore[operator]
+        moves = [_back(history[name], n) for n in (5, 21, 63)]
+        base = [_back(history.get(BENCHMARK, []), n) for n in (5, 21, 63)]
+        factors = [None if a is None or b is None else a - b for a, b in zip(moves, base, strict=True)] + [
+            above / len(measured) if measured else None, _median(m.volume_ratio for m in stocks), _median(m.deliv_ratio for m in stocks),
+        ]
         lean = insights.MIXED
         if now and measured:
             inside = insights.lean(100 * above / len(measured), 40, 60)
@@ -224,8 +236,15 @@ def sectors(names: Collection[str] = tuple(datasets.SECTOR_FILES)) -> dict[str, 
             "record": insights.record(phases, ratio) if phases else None,
             "stocks": len(stocks), "measured": len(measured), "above_50d": above,
             "up": sum((m.change_1d or 0) > 0 for m in stocks), "down": sum((m.change_1d or 0) < 0 for m in stocks),
-            "busy": sum((m.volume_ratio or 0) >= BUSY for m in stocks),
+            "busy": sum((m.volume_ratio or 0) >= BUSY for m in stocks), "score": None,
         })
+        raw.append(factors)
+    # 0 to 100: its rank among these on each factor, averaged. One that lacks a factor has no score.
+    whole = [i for i, f in enumerate(raw) if None not in f]
+    if len(whole) > 1:
+        columns = [percentiles([raw[i][k] for i in whole]) for k in range(6)]  # type: ignore[misc]
+        for at, i in enumerate(whole):
+            out[i]["score"] = round(sum(c[at] for c in columns) / 6)
     return {"day": day, "rows": sorted(out, key=lambda x: -(x["ret_1m"] or 0))}
 
 
@@ -234,10 +253,11 @@ def sector(name: str) -> dict[str, Any]:
     files = datasets.SECTOR_FILES | datasets.STRATEGY_FILES
     if name not in files:
         raise NotFound(f"no index {name!r}")
-    found = sectors([name])
-    if not found["rows"]:
+    found = sectors(tuple(datasets.SECTOR_FILES if name in datasets.SECTOR_FILES else datasets.STRATEGY_FILES))
+    row = next((r for r in found["rows"] if r["name"] == name), None)
+    if row is None:
         raise NotFound(f"no prices for {name!r} yet")
-    row, since = found["rows"][0], found["day"] - timedelta(days=HISTORY_DAYS)
+    since = found["day"] - timedelta(days=HISTORY_DAYS)
     index = {r.day: r.close for r in _index_history([name], since)[name]}
     with session() as s:
         stocks = s.exec(select(Metric).join(IndexMember, col(IndexMember.symbol) == col(Metric.symbol)).where(IndexMember.index_name == name)).all()

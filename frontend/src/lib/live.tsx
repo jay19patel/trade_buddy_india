@@ -22,10 +22,15 @@ const SILENT_MS = 15_000;
 
 // Which cached reads each event makes stale.
 const REFRESH: Record<string, string[]> = {
-  DataReady: ["/research", "/holdings", "/system", "/notifications"],
-  ResearchRebuilt: ["/research", "/holdings", "/system"],
+  DataReady: ["/research", "/trade", "/holdings", "/system", "/notifications", "/calendar"],
+  ResearchRebuilt: ["/research", "/holdings", "/system", "/calendar"],
+  DataLate: ["/system", "/notifications"],
+  DataDoubts: ["/notifications"],
+  CalendarChanged: ["/calendar"],
   JobFailed: ["/system", "/notifications"],
-  SettingsChanged: ["/settings", "/system", "/broker"],
+  SettingsChanged: ["/settings", "/system", "/broker", "/trade"],
+  PlanChanged: ["/trade", "/system"],
+  TradeAlert: ["/trade", "/settings", "/notifications"],
   BrokerConnected: ["/broker"],
   BrokerSynced: ["/broker", "/system"],
 };
@@ -41,6 +46,8 @@ async function wsUrl(): Promise<string> {
 
 function announce(e: LiveEvent) {
   if (e.type === "DataReady") toast.success("New market data", { description: e.message });
+  if (e.type === "DataLate") toast.warning("NSE data is late", { description: e.message, duration: 15_000 });
+  if (e.type === "TradeAlert") (e.level === "info" ? toast.info : e.level === "warning" ? toast.warning : toast.error)("Trading", { description: e.message, duration: 15_000 });
   if (e.type === "JobFailed") toast.error("A job failed", { description: e.message, duration: 15_000 });
 }
 

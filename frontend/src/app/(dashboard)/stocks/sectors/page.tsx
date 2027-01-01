@@ -34,7 +34,7 @@ export default function SectorsPage() {
       </Tabs>
       <Notice>
         {kind === "strategies" && <><b>What style is the market paying for?</b> Momentum holds what rose most, quality strong and low-debt companies, value cheap ones, low volatility the calm ones, high beta the wild ones, alpha those that beat the market. </>}
-        <b>Leading</b>: ahead of the Nifty over three months and still gaining on it. <b>Weakening</b>: ahead, but losing ground this month. <b>Improving</b>: behind, but gaining this month. <b>Lagging</b>: behind and losing. Many of these share stocks, so they are not separate bets.
+        <b>Leading</b>: ahead of the Nifty over three months and still gaining on it. <b>Weakening</b>: ahead, but losing ground this month. <b>Improving</b>: behind, but gaining this month. <b>Lagging</b>: behind and losing. Many of these share stocks, so they are not separate bets. <b>Score</b>, 0 to 100: its rank here on a week&apos;s, a month&apos;s and three months&apos; move against the Nifty, on stocks above their 50-day average, and on volume and delivery, averaged.
       </Notice>
       <LoadError error={error} />
       {isLoading && !data && <Loading rows={10} />}
@@ -44,7 +44,7 @@ export default function SectorsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                {head("name", "Index", true)}{head("phase", "Against the Nifty", true)}
+                {head("name", "Index", true)}{head("phase", "Against the Nifty", true)}{head("score", "Score")}
                 {MOVES.map(([key, label]) => head(key, label))}
                 {head("up", "Up / down")}{head("above", "Above 50-day average")}{head("busy", "On heavy volume")}{head("pe", "P/E")}
               </TableRow>
@@ -54,6 +54,7 @@ export default function SectorsPage() {
                 <TableRow key={s.name}>
                   <TableCell><Link href={`/stocks/sectors/${encodeURIComponent(s.name)}`} className="font-medium hover:text-primary">{s.name.replace(/^nifty /i, "")}</Link></TableCell>
                   <TableCell><Phase phase={s.phase} /></TableCell>
+                  <TableCell className="num text-right font-semibold">{num(s.score, 0)}</TableCell>
                   {MOVES.map(([key], i) => <TableCell key={key} className="num text-right" style={{ background: heat(s[key], largest[i]) }}>{signedPct(s[key], 1)}</TableCell>)}
                   <TableCell className="num text-right">{s.stocks ? <><span className="text-profit">{s.up}</span> / <span className="text-loss">{s.down}</span></> : "—"}</TableCell>
                   <TableCell className="num text-right">{s.measured ? `${s.above_50d} of ${s.measured}` : "—"}</TableCell>
