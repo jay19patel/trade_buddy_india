@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, func, select
 
-from app import plans, risk, settings, triggers
+from app import plans, risk, settings, triggers, watch
 from app.backtest import costs
 from app.brokers import account, fyers
 from app.brokers.base import Broker, Order, State
@@ -512,6 +512,7 @@ def main() -> None:
         init_db(cfg.db_path)
         logstore.install()
         trader = Trader()
+        threading.Thread(target=watch.loop, args=(trader.feed,), daemon=True).start()  # apart: it must not delay a sale
         log.info("trader_started mode=%s", settings.load().mode)
         while True:
             started = time.monotonic()

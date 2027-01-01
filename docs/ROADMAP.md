@@ -20,6 +20,8 @@ Each stage rests on the one before it. Update this file when a stage is done or 
 - A plan for the next trading day: drafted, approved by hand, entered on a time, a price or a combination, and left at the
   stop, the target or the time. On paper, half-automatic or automatic.
 - Risk a trade and a day, positions, sectors, and the stop-everything switch.
+- A journal that fills itself, with the owner's notes and a weekly review; a watchlist with price alerts; the companies'
+  announcements in NSE's own summary; and the daily and weekly reports as PDFs, sent by email on a button.
 
 ## 1. Find a strategy that earns money
 
@@ -56,10 +58,6 @@ trade is analysed by day, hour, strategy, market and stock.
   with `backend/app/backtest/costs.py`.
 - Selling shares held overnight needs DDPI or an eDIS authorisation at the depository: check it is in place.
 
-## Proposed, not built
-
-A trade journal with a weekly review, a watchlist, a news summary, and the report as a PDF.
-
 ## 5. Options
 
 - Strategies on the stored option history, their payoff and margin (`backend/app/options/pricing.py` has the
@@ -67,5 +65,4 @@ A trade journal with a weekly review, a watchlist, a news summary, and the repor
 
 ## Data NSE publishes that is not read yet
 
-Derivative volumes by participant, price-band changes, corporate
-announcements, IPOs, currency and commodity derivatives.
+Derivative volumes by participant, price-band changes, IPOs, currency and commodity derivatives.

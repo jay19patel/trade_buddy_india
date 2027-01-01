@@ -64,7 +64,14 @@ def _telegram(text: str) -> None:
         raise NotifyError(f"telegram refused: {why.get(res.status_code, f'HTTP {res.status_code}')}")
 
 
-def _email(s: Settings, subject: str, text: str) -> None:
+def email_pdf(s: Settings, subject: str, text: str, name: str, pdf: bytes) -> None:
+    """A report the owner asked for: it goes even while the automatic emails are off. Raises `NotifyError`."""
+    if not (s.email_smtp_host and s.email_recipients):
+        raise NotifyError("email is not set up: fill in To and the SMTP fields under Settings, Notifications")
+    _email(s, f"TradeBuddy · {subject}", text, (name, pdf))
+
+
+def _email(s: Settings, subject: str, text: str, pdf: tuple[str, bytes] | None = None) -> None:
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = s.email_smtp_user or f"tradebuddy@{s.email_smtp_host}"
@@ -72,6 +79,8 @@ def _email(s: Settings, subject: str, text: str) -> None:
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain="tradebuddy")
     msg.set_content(text)
+    if pdf:
+        msg.add_attachment(pdf[1], maintype="application", subtype="pdf", filename=pdf[0])
     try:
         if s.email_smtp_port == 465:
             with smtplib.SMTP_SSL(s.email_smtp_host, s.email_smtp_port, timeout=SMTP_TIMEOUT, context=ssl.create_default_context()) as smtp:

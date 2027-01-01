@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import JSON, Column
+from sqlalchemy import JSON, Column, LargeBinary
 from sqlmodel import Field, SQLModel
 
 
@@ -434,6 +434,8 @@ class TradePlan(SQLModel, table=True):
     charges: float = 0
     pnl: float | None = None  # after charges, once closed
     reason: str = ""  # of the last change
+    note: str = ""  # the owner's, in the journal once it is closed
+    mistake: str = ""  # a key of `journal.LABELS`, or none
 
 
 class PlanEvent(SQLModel, table=True):
@@ -463,3 +465,46 @@ class PlanOrder(SQLModel, table=True):
     filled: int = 0
     price: float | None = None
     message: str = ""
+
+
+# -- the watchlist, company news and the PDF reports ------------------------------------------------
+
+
+class Watch(SQLModel, table=True):
+    """A stock the owner watches. An alert is told once and then cleared."""
+
+    symbol: str = Field(primary_key=True)
+    added: float
+    note: str = ""
+    above: float | None = None  # told when the price gets here
+    below: float | None = None
+    set_at: float | None = None  # when the levels were set
+    last: float | None = None
+    last_at: float | None = None
+    hit: str = ""  # the last alert
+    hit_at: float | None = None
+
+
+class News(SQLModel, table=True):
+    """What a company told NSE. Kept 30 days."""
+
+    id: str = Field(primary_key=True)  # NSE's number for it
+    symbol: str = Field(index=True)
+    name: str = ""
+    at: float = Field(index=True)
+    subject: str
+    text: str = ""  # NSE's own summary of the filing, else its one line
+    url: str = ""
+    weight: int = Field(index=True)  # 2 can move the price | 1 other | 0 routine
+
+
+class Report(SQLModel, table=True):
+    """A report as a PDF. Made again, it replaces the one of the same day."""
+
+    kind: str = Field(primary_key=True)  # daily | weekly
+    day: date = Field(primary_key=True)  # the data's day, or the week's Monday
+    title: str
+    made_at: float
+    pdf: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    mailed_at: float | None = None
+    mailed_to: str = ""

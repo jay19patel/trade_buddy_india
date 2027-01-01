@@ -17,7 +17,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import holdings as holdings_book
-from app.api.routes import auth, broker, calendar, holdings, notifications, research, settings, system, trade, ws
+from app.api.routes import (
+    auth,
+    broker,
+    calendar,
+    holdings,
+    news,
+    notifications,
+    reports,
+    research,
+    settings,
+    system,
+    trade,
+    watch,
+    ws,
+)
 from app.config import Config, get_config
 from app.core import logstore, security
 from app.core.db import init_db
@@ -80,7 +94,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def app_error(_: Request, exc: AppError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=exc.status)
 
-    for module in (auth, research, calendar, holdings, broker, trade, settings, system, notifications):
+    for module in (auth, research, calendar, holdings, broker, trade, watch, news, reports, settings, system, notifications):
         app.include_router(module.router, prefix="/api")
     app.include_router(ws.router)
 

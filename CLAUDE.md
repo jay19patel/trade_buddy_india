@@ -40,6 +40,9 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
 - `app/risk.py`: the stop-everything switch, the limits, and which mode is allowed. `app/trader.py`: the process that deals.
   Every plan is dealt on paper; in semi and live `plans.copy` puts a real trade (`TradePlan.paper_id`) beside each one entered.
 - `app/morning.py`: the 08:45 check.
+- `app/journal.py`: finished trades with the owner's note, and the week's review. `app/watch.py`: the watchlist; its live alerts run on a thread
+  of the trader process, apart from dealing, and the worker checks the day's range in the evening. `app/news.py`: the companies' announcements.
+- `app/reports.py`: the daily and weekly PDFs, kept in the `Report` table and mailed only when the owner asks.
 - `app/options/pricing.py`: payoff, probability, Black-Scholes, implied volatility. Pure.
 - `app/market/calendar.py`: which days trade and when, and the next one. NSE's holidays, with the owner's changes over them.
 - `app/market/indicators.py`: EMA, RSI, ATR, supertrend, MACD, volatility. Pure, on plain lists.

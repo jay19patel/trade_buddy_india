@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import time
 from datetime import datetime, timedelta
 
 from sqlmodel import select
 
-from app import plans, risk, settings
+from app import news, plans, risk, settings
 from app.brokers import account
 from app.core.db import kv_get, session
 from app.core.events import publish
@@ -16,20 +15,14 @@ from app.core.models import TradePlan
 from app.errors import BrokerError
 from app.market.calendar import IST, today
 from app.notify import notifier
-from app.nse.client import SITE, NseClient
 
 
 def _announced(since: datetime) -> dict[str, list[str]]:
     """What companies told NSE since then, by symbol."""
-    client = NseClient()
-    try:
-        raw = client.get(f"{SITE}/api/corporate-announcements?index=equities&from_date={since:%d-%m-%Y}&to_date={today():%d-%m-%Y}")
-    finally:
-        client.close()
+    news.update(since.date())
     out: dict[str, list[str]] = {}
-    for r in json.loads(raw):
-        if datetime.fromisoformat(r["sort_date"]).replace(tzinfo=IST) >= since:
-            out.setdefault(r["symbol"], []).append(r["desc"])
+    for n in news.find(since.timestamp()):
+        out.setdefault(n.symbol, []).append(n.subject)
     return out
 
 

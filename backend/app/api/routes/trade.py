@@ -3,16 +3,18 @@ asks, and the trader process does the rest."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from app import plans, risk
+from app import journal, plans, risk
 from app.core.db import session
 from app.core.events import publish
 from app.core.models import Idea
 from app.errors import NotFound
+from app.market import calendar
 from app.research import ideas, views
 from app.settings import HHMM
 
@@ -119,3 +121,19 @@ def mode(body: Mode) -> dict[str, Any]:
 @router.get("/results")
 def results() -> dict[str, Any]:
     return plans.results()
+
+
+@router.get("/journal")
+def get_journal(week: date | None = None) -> dict[str, Any]:
+    return journal.review(week or calendar.today())
+
+
+class Note(BaseModel):
+    note: str = Field("", max_length=1000)
+    mistake: journal.Mistake = ""
+
+
+@router.patch("/journal/{id}")
+def write_note(id: int, body: Note) -> dict[str, Any]:
+    journal.write(id, body.note.strip(), body.mistake)
+    return {"ok": True}

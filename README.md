@@ -97,6 +97,10 @@ overnight position ka stop roz subah app hi lagata hai. Isliye market ke time ap
 | Ideas | Intraday, Short term, Long term ke setups, chart aur reasons ke saath |
 | Trade Plan | Agle trading day ka plan: approve, edit, reject |
 | Live Monitor | Live price, P&L, confirm, kill switch, mode, audit log |
+| Journal | Har band trade apne aap aata hai. Tum note aur galti likhte ho. Hafte ka review: kaunsa rule chala, galtiyan kitne ki padi |
+| Watchlist | Jin stocks par nazar rakhni hai, price alert ke saath. Alert ek baar aata hai |
+| News | Companies ne NSE ko jo bataya, NSE ke apne summary me. Har ghante padha jaata hai, 30 din rakha jaata hai |
+| PDF Reports | Saari PDF ek list me: dekho, download karo, ya "Email bhejo" |
 | Performance | Paper aur asli results alag, plan vs actual, aur FYERS account ke saare trades |
 | Dashboard, Portfolio, Positions, Orders | Tumhara paisa aur FYERS account |
 | Market, Stocks, ETFs, Options, Diversify | Research. Sectors ka score Stocks → Sectors me hai |
@@ -104,6 +108,12 @@ overnight position ka stop roz subah app hi lagata hai. Isliye market ke time ap
 | Settings | Capital, risk, time, holidays, alerts, FYERS, PIN |
 
 Trading capital (Settings) aur Portfolio page ka paisa alag hain: Portfolio tum haath se bharte ho.
+
+### PDF email par bhejna
+
+Settings → Notifications me To, SMTP host, port, user aur password bharo. Gmail ke liye: host `smtp.gmail.com`, port `587`, user tumhara
+Gmail, aur password ki jagah [App Password](https://myaccount.google.com/apppasswords) (normal password nahi chalta). Phir PDF Reports page par
+"Email bhejo" dabao. PDF apne aap email nahi hoti, sirf button dabane par. Daily PDF shaam ke data ke saath banti hai, weekly Saturday 09:00 par.
 
 ## Dikkat aaye to
 
@@ -117,6 +127,8 @@ Trading capital (Settings) aur Portfolio page ka paisa alag hain: Portfolio tum 
 | "not known whether FYERS took the order" | FYERS app me khud dekho. Ye app wahi order dobara nahi bhejta, sirf dhoondta hai |
 | Plan FAILED, shares abhi bhi hain | FYERS app se khud becho. Ye app us position ko ab nahi dekhta |
 | Setting badli par ideas wahi hain | Data & system me "Make the next day's ideas and drafts again" chalao |
+| "email is not set up" ya "email failed" | Upar "PDF email par bhejna" dekho. Gmail me App Password hi lagta hai |
+| Watchlist ka alert late aaya | Live alert ke liye FYERS login aur trader chahiye. Warna shaam ke data se check hota hai |
 | Redis error | Redis chalu karo, phir `make dev` |
 
 ## Data

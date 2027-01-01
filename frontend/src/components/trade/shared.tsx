@@ -36,11 +36,11 @@ export function when(p: TradePlan): string {
   return p.trigger === "price" ? cross : `${p.since} – ${p.until}: 5-min candle ₹${price(p.level)} ke upar close ho, volume ${p.volume_x}x se zyada${p.with_index ? ", aur NIFTY future VWAP ke upar ho" : ""}`;
 }
 
-/** Send a change, say how it went, and read everything about trading again. */
+/** Send a change, say how it went, and read everything it may have changed again. */
 export function useAct() {
   const { mutate } = useSWRConfig();
   const [busy, setBusy] = useState(false);
-  const act = async (said: string, path: string, body?: unknown, method: "POST" | "PATCH" = "POST"): Promise<boolean> => {
+  const act = async (said: string, path: string, body?: unknown, method: "POST" | "PATCH" | "DELETE" = "POST"): Promise<boolean> => {
     setBusy(true);
     try {
       await api(path, method, body ?? {});
@@ -50,7 +50,7 @@ export function useAct() {
       toast.error("Nahi hua", { description: e instanceof Error ? e.message : String(e) });
       return false;
     } finally {
-      await mutate((key) => typeof key === "string" && (key.startsWith("/trade") || key === "/settings"));
+      await mutate((key) => typeof key === "string" && ["/trade", "/settings", "/watch", "/reports"].some((p) => key.startsWith(p)));
       setBusy(false);
     }
   };

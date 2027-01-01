@@ -637,6 +637,8 @@ export interface TradePlan {
   last: Num;
   last_at: Num;
   closed_at: Num;
+  note: string;
+  mistake: string;
   charges: number;
   pnl: Num;
   reason: string;
@@ -704,4 +706,82 @@ export interface TradeResults {
   paper: ResultSum;
   real: ResultSum;
   plans: TradePlan[];
+}
+
+export interface JournalTrade extends TradePlan {
+  /** What it made, in times of what it risked. */
+  r: Num;
+  /** Its strategy's name. */
+  label: string;
+}
+
+export interface JournalRule {
+  strategy: string;
+  label: string;
+  trades: number;
+  won: number;
+  pnl: number;
+  avg_r: Num;
+  backtest_win_rate: Num;
+  backtest_trades: number;
+  verdict: "few" | "works" | "loses";
+}
+
+export interface JournalPart extends ResultSum {
+  avg_r: Num;
+  mistakes: { mistake: string; label: string; trades: number; pnl: number }[];
+  rules: JournalRule[];
+  lessons: string[];
+  rows: JournalTrade[];
+}
+
+export interface Journal {
+  week: string;
+  until: string;
+  missed: Record<string, number>;
+  mistakes: Record<string, string>;
+  paper: JournalPart;
+  real: JournalPart;
+}
+
+export interface Watched {
+  symbol: string;
+  note: string;
+  above: Num;
+  below: Num;
+  last: Num;
+  last_at: Num;
+  hit: string;
+  hit_at: Num;
+  name: string | null;
+  close: Num;
+  change_1d: Num;
+  ret_1m: Num;
+  rsi: Num;
+  rs: Num;
+  volume_ratio: Num;
+  surveillance: string | null;
+}
+
+export interface CompanyNews {
+  id: string;
+  symbol: string;
+  name: string;
+  at: number;
+  subject: string;
+  text: string;
+  url: string;
+  weight: 0 | 1 | 2;
+}
+
+export interface NewsPage {
+  rows: CompanyNews[];
+  newest: Num;
+  companies: number | null;
+}
+
+export interface PdfReports {
+  rows: { kind: "daily" | "weekly"; day: string; title: string; made_at: number; mailed_at: Num; mailed_to: string }[];
+  /** Where the email goes; empty while it is not set up. */
+  to: string[];
 }

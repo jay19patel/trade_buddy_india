@@ -21,14 +21,14 @@ from celery.schedules import crontab
 from celery.signals import worker_init
 from sqlmodel import col, delete, select
 
-from app import morning, plans, settings
+from app import morning, news, plans, reports, settings, watch
 from app.backtest import engine, intraday
 from app.brokers import account
 from app.config import get_config
 from app.core import logstore
 from app.core.db import init_db, kv_get, kv_set, maintain, session
 from app.core.events import publish
-from app.core.models import EventLog, JobRun
+from app.core.models import EventLog, JobRun, News
 from app.market import calendar
 from app.notify import notifier
 from app.nse import datasets, sync, validate
@@ -38,7 +38,7 @@ from app.research import compute, ideas, report
 RECENT_DAYS = 10  # what a nightly run looks back over: a late file, a missed night, a long weekend (further after a longer gap)
 BACKFILL_DAYS = 400  # what the research reads
 HISTORY_DAYS = 1100  # what a backtest of a year-long holding needs
-EVENT_DAYS = 30
+EVENT_DAYS = NEWS_DAYS = 30
 RUN_DAYS = 90
 LATE = clock(22, 0)  # a trading day's files that are not in by now are told of
 # What the day's news and report stand on. The F&O and participants' files are waited for, but hold nothing up.
@@ -78,6 +78,9 @@ JOBS = {
     "plan.rebuild": Job("Make the next day's ideas and drafts again", "after each new day's data; by hand after changing a limit"),
     "plan.morning": Job("Check the plan, the login, the prices and the news before the market opens", "08:45, Monday to Friday",
                         crontab(minute="45", hour="8", day_of_week="mon-fri", app=celery)),
+    "news": Job("Read the companies' announcements from NSE", "every hour from 07:35 to 22:35", crontab(minute="35", hour="7-22", app=celery)),
+    "report.daily": Job("Make the day's report as a PDF", "after each new day's data; by hand for a fresh one"),
+    "report.weekly": Job("Make this week's review as a PDF", "09:00 on Saturday; by hand for a fresh one", crontab(minute="0", hour="9", day_of_week="sat", app=celery)),
     "backtest": Job("Replay the strategies on past prices", "10:00 on Sunday; intraday ones only while logged in to FYERS", crontab(minute="0", hour="10", day_of_week="sun", app=celery)),
     "maintenance": Job("Prune old events, compact the database", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
 }
@@ -149,6 +152,12 @@ def _rebuild() -> str:
         except Exception as exc:  # the day's report still goes out; the System page shows this
             log.exception("plan_failed")
             result += f"; no plan: {type(exc).__name__}"
+        for what, func in (("watchlist", lambda: watch.evening(day)), ("PDF", lambda: reports.daily(day))):
+            try:
+                func()
+            except Exception as exc:
+                log.exception("evening_step_failed")
+                result += f"; no {what}: {type(exc).__name__}"
         kv_set("research:day", day.isoformat())
         publish("DataReady", f"NSE data for {day:%d %b %Y} is in: {result}", day=day.isoformat())
         if doubts := validate.doubts(day):
@@ -267,6 +276,29 @@ def morning_check() -> None:
         record("plan.morning", lambda _: morning.check())
 
 
+@celery.task(name="news")
+def read_news() -> None:
+    def run(_: Any) -> str:
+        result = news.update()
+        publish("NewsRead", result)
+        return result
+    record("news", run)
+
+
+@celery.task(name="report.daily")
+def daily_report() -> None:
+    def run(_: Any) -> str:
+        if (day := sync.last_trading_day()) is None:
+            raise RuntimeError("no market data yet: download it first")
+        return reports.daily(day)
+    record("report.daily", run)
+
+
+@celery.task(name="report.weekly")
+def weekly_report() -> None:
+    record("report.weekly", lambda _: reports.weekly(_now().date()))
+
+
 @celery.task(name="backtest")
 def backtest() -> None:
     def run(progress: Callable[[str], None]) -> str:
@@ -292,6 +324,7 @@ def maintenance() -> None:
         with session() as s:
             events = s.exec(delete(EventLog).where(col(EventLog.ts) < now - EVENT_DAYS * 86_400, EventLog.level == "info")).rowcount
             events += s.exec(delete(EventLog).where(col(EventLog.ts) < now - logstore.KEEP_DAYS * 86_400)).rowcount
+            s.exec(delete(News).where(col(News.at) < now - NEWS_DAYS * 86_400))
             s.exec(delete(JobRun).where(col(JobRun.started_at) < now - RUN_DAYS * 86_400))
             s.commit()
         return f"{events} events pruned; {maintain()['freed_pages']} pages given back"

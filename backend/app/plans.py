@@ -54,7 +54,7 @@ def put(id: int, **changes: Any) -> None:
         s.commit()
 
 
-def _ticker(symbol: str) -> str:
+def ticker(symbol: str) -> str:
     with session() as s:
         series = s.exec(select(EquityDay.series).where(EquityDay.symbol == symbol).order_by(col(EquityDay.day).desc()).limit(1)).first()
     return f"NSE:{symbol}-{series or 'EQ'}"
@@ -63,7 +63,7 @@ def _ticker(symbol: str) -> str:
 def _from(i: Idea) -> TradePlan:
     s_, breakout, intraday = settings.load(), engine.classes()[i.strategy].breakout, i.horizon == "intraday"
     return TradePlan(
-        day=i.for_day, created=time.time(), symbol=i.symbol, ticker=_ticker(i.symbol), sector=i.sector, horizon=i.horizon, strategy=i.strategy,
+        day=i.for_day, created=time.time(), symbol=i.symbol, ticker=ticker(i.symbol), sector=i.sector, horizon=i.horizon, strategy=i.strategy,
         status="DRAFT", trigger="combined" if breakout else "time", level=i.entry if breakout else None, low=i.low, high=i.high, stop=i.stop,
         target=i.target, target2=i.target2, trail=s_.trail, qty=i.qty, exit_by=s_.intraday_exit if intraday else None, hold=i.hold, expected=i.expected,
         reason="from tonight's ideas",
@@ -292,28 +292,30 @@ def live() -> dict[str, Any]:
     }
 
 
+def sum_up(rows: list[TradePlan]) -> dict[str, Any]:
+    """Finished trades, in the order they ended."""
+    total = peak = worst = 0.0
+    curve, by = [], {}
+    for p in rows:
+        total += p.pnl or 0
+        peak = max(peak, total)
+        worst = min(worst, total - peak)
+        curve.append({"at": p.closed_at, "total": round(total)})
+        r = by.setdefault(p.strategy, {"strategy": p.strategy, "trades": 0, "won": 0, "pnl": 0.0, "expected": 0.0})
+        r["trades"] += 1
+        r["won"] += (p.pnl or 0) > 0
+        r["pnl"] += p.pnl or 0
+        r["expected"] = None if r["expected"] is None or p.expected is None else r["expected"] + p.expected
+    return {
+        "trades": len(rows), "win_rate": round(100 * sum((p.pnl or 0) > 0 for p in rows) / len(rows), 1) if rows else None, "pnl": total,
+        "max_drawdown": worst, "curve": curve, "strategies": list(by.values()),
+    }
+
+
 def results() -> dict[str, Any]:
     """Finished trades on paper and with real money, never added together."""
     with session() as s:
         closed = s.exec(select(TradePlan).where(TradePlan.status == "CLOSED").order_by(col(TradePlan.closed_at))).all()
-
-    def sum_up(rows: list[TradePlan]) -> dict[str, Any]:
-        total = peak = worst = 0.0
-        curve, by = [], {}
-        for p in rows:
-            total += p.pnl or 0
-            peak = max(peak, total)
-            worst = min(worst, total - peak)
-            curve.append({"at": p.closed_at, "total": round(total)})
-            r = by.setdefault(p.strategy, {"strategy": p.strategy, "trades": 0, "won": 0, "pnl": 0.0, "expected": 0.0})
-            r["trades"] += 1
-            r["won"] += (p.pnl or 0) > 0
-            r["pnl"] += p.pnl or 0
-            r["expected"] = None if r["expected"] is None or p.expected is None else r["expected"] + p.expected
-        return {
-            "trades": len(rows), "win_rate": round(100 * sum((p.pnl or 0) > 0 for p in rows) / len(rows), 1) if rows else None, "pnl": total,
-            "max_drawdown": worst, "curve": curve, "strategies": list(by.values()),
-        }
     since = calendar.today() - timedelta(days=60)
     return {
         "paper": sum_up([p for p in closed if p.mode == "paper"]), "real": sum_up([p for p in closed if p.mode != "paper"]),
