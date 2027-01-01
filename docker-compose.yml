@@ -5,6 +5,9 @@ x-app: &app
   env_file: .env
   environment:
     REDIS_URL: redis://redis:6379/3
+    OLLAMA_API_BASE: http://host.docker.internal:11434  # local AI models, run by Ollama on this machine
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   volumes:
     - tradebuddy-data:/data
   depends_on:

@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from app.core.db import kv_get, kv_set
 from app.errors import SettingsError
 
-SECRET_FIELDS = ("email_smtp_pass", "fyers_secret")
+SECRET_FIELDS = ("email_smtp_pass", "fyers_secret", "ai_key", "ai_key_2", "ai_key_3")
 TIMES = ("market_opens", "fno_closes", "market_closes", "auction_ends")  # in the order they come
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
@@ -23,7 +23,6 @@ EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    notify_telegram: bool = False  # the bot's token and the chat are in .env
     notify_email: bool = False
     email_to: str = Field("", max_length=500)
     email_smtp_host: str = Field("", max_length=253)
@@ -54,7 +53,19 @@ class Settings(BaseModel):
     # Where FYERS sends the browser after a login: what the app was created with there, to the letter.
     fyers_redirect: str = Field("https://trade.fyers.in/api-login/redirect-uri/index.html", max_length=300, pattern=r"^https?://\S+$")
 
-    @field_validator("fyers_app_id", "fyers_redirect", mode="before")
+    # The AI agents. A model is named as LiteLLM names it, "provider/model"; the second and third are asked when the one before fails.
+    ai_enabled: bool = False
+    ai_auto: bool = False  # approve, and manage what they approved, on paper only; else they advise
+    ai_model: str = Field("anthropic/claude-opus-5-6", max_length=120)
+    ai_key: str = Field("", max_length=400)
+    ai_model_2: str = Field("", max_length=120)
+    ai_key_2: str = Field("", max_length=400)
+    ai_model_3: str = Field("", max_length=120)
+    ai_key_3: str = Field("", max_length=400)
+    ai_day_usd: float = Field(2.0, ge=0, le=100)
+    ai_day_calls: int = Field(60, ge=0, le=1000)  # also holds a model whose price is not known
+
+    @field_validator("fyers_app_id", "fyers_redirect", "ai_model", "ai_model_2", "ai_model_3", mode="before")
     @classmethod
     def _trim(cls, v: str) -> str:
         return str(v).strip()

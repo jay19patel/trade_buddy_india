@@ -50,11 +50,6 @@ export function NotifyTab() {
           <SecretField name="email_smtp_pass" label="SMTP password" />
         </FieldGrid>
       </Section>
-      <Section title="Telegram" description="Make a bot with @BotFather and send it a message once. Its token and your chat ID go in .env as TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID; restart the backend and the worker after.">
-        <FieldGrid>
-          <SwitchField name="notify_telegram" label="Send to Telegram" />
-        </FieldGrid>
-      </Section>
       <Section title="What is sent" description="One message each trading evening, once the data is in: the market, FII and DII flows, and the top of each screen. If NSE's files are still missing at 22:00, you are told that too.">
         <FieldGrid>
           <SwitchField name="daily_report" label="Daily report" />

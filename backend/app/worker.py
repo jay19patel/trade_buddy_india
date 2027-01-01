@@ -24,10 +24,12 @@ from typing import Any
 from celery import Celery
 from celery.schedules import crontab
 from celery.signals import worker_init
+from kombu.exceptions import OperationalError
 from redis import Redis, RedisError
 from sqlmodel import col, delete, select
 
 from app import morning, news, plans, reports, settings, watch
+from app.agents import desk, score
 from app.backtest import engine, intraday
 from app.brokers import account
 from app.config import get_config
@@ -92,6 +94,7 @@ JOBS = {
     "report.daily": Job("Make the day's report as a PDF", "after each new day's data; by hand for a fresh one"),
     "report.weekly": Job("Make this week's review as a PDF", "09:00 on Saturday; by hand for a fresh one", crontab(minute="0", hour="9", day_of_week="sat", app=celery), quick=True),
     "backtest": Job("Replay the strategies on past prices", "10:00 on Sunday; intraday ones only while logged in to FYERS", crontab(minute="0", hour="10", day_of_week="sun", app=celery)),
+    **{f"agent.{name}": Job(f"AI: {a.label}", a.schedule, quick=True) for name, a in desk.AGENTS.items()},  # handed over only once the data jobs are done
     "maintenance": Job("Prune old events, compact the database", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
 }
 celery.conf.task_routes = {name: {"queue": QUICK} for name, job in JOBS.items() if job.quick}
@@ -103,12 +106,16 @@ celery.conf.beat_schedule = {name: {"task": name, "schedule": job.crontab} for n
     for i, when in enumerate((
         crontab(minute="30,45", hour="18", app=celery), crontab(minute="*/15", hour="19-21", app=celery), crontab(minute="0", hour="22", app=celery),
     ))
+} | {
+    f"agent.{name}.scheduled": {"task": f"agent.{name}", "schedule": crontab(minute=minute, hour="9-14", day_of_week="mon-fri", app=celery), "kwargs": {"scheduled": True}}
+    for name, minute in (("intraday", "*/15"), ("trade_manager", "50"))
 }
 
 
 @worker_init.connect
 def _open(**_: Any) -> None:
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    for name in ("httpx", "LiteLLM"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     init_db(get_config().db_path)
     logstore.install()
 
@@ -118,6 +125,8 @@ def _forget_interrupted(sender: Any = None, **_: Any) -> None:
     """A run the last worker died in never ended: say so, or it would show as running for ever. Each worker
     speaks for its own jobs: the other one's may well be running."""
     quick = getattr(sender, "hostname", "").startswith(f"{QUICK}@")
+    if quick:
+        desk.forget_interrupted()
     with session() as s:
         for run in s.exec(select(JobRun).where(col(JobRun.ms).is_(None))).all():
             if (run.job in JOBS and JOBS[run.job].quick) != quick:
@@ -173,7 +182,7 @@ def _rebuild() -> str:
         except Exception as exc:  # the day's report still goes out; the System page shows this
             log.exception("plan_failed")
             result += f"; no plan: {type(exc).__name__}"
-        for what, func in (("watchlist", lambda: watch.evening(day)), ("PDF", lambda: reports.daily(day))):
+        for what, func in (("watchlist", lambda: watch.evening(day)), ("PDF", lambda: reports.daily(day)), ("AI scores", score.update)):
             try:
                 func()
             except Exception as exc:
@@ -186,9 +195,20 @@ def _rebuild() -> str:
         s = settings.load()
         if s.daily_report:
             notifier.send(s, "Daily report", "\n".join([report.build(), *doubts]))
+        _call_agent("researcher")
     else:
         publish("ResearchRebuilt", result)
     return result
+
+
+def _call_agent(name: str) -> None:
+    """Hand an agent its turn. Without the queue it is missed, and nothing else is."""
+    if not desk.on():
+        return
+    try:
+        celery.send_task(f"agent.{name}", kwargs={"scheduled": True})
+    except (OperationalError, OSError):
+        log.exception("agent_not_called")
 
 
 def _download(days: int, progress: Callable[[str], None]) -> str:
@@ -295,6 +315,7 @@ def rebuild_plan() -> None:
 def morning_check() -> None:
     if calendar.has_session(_now().date()):
         record("plan.morning", lambda _: morning.check())
+        _call_agent("fund_manager")
 
 
 @celery.task(name="news")
@@ -304,6 +325,7 @@ def read_news() -> None:
         publish("NewsRead", result)
         return result
     record("news", run)
+    _call_agent("trade_manager")
 
 
 @celery.task(name="report.daily")
@@ -327,6 +349,23 @@ def backtest() -> None:
         publish("PlanChanged", result)
         return result
     record("backtest", run)
+    _call_agent("scientist")
+
+
+def _agent(name: str) -> None:
+    @celery.task(name=f"agent.{name}")
+    def task(scheduled: bool = False) -> None:
+        """A `scheduled` run does nothing, and is not recorded, when there is nothing to ask about."""
+        try:
+            if not scheduled or desk.due(name):
+                record(f"agent.{name}", lambda progress: desk.run(name, progress))
+        finally:
+            if scheduled and name == "researcher":
+                _call_agent("fund_manager")
+
+
+for _name in desk.AGENTS:
+    _agent(_name)
 
 
 @celery.task(name="broker.history")
@@ -348,6 +387,7 @@ def maintenance() -> None:
             s.exec(delete(News).where(col(News.at) < now - NEWS_DAYS * 86_400))
             s.exec(delete(JobRun).where(col(JobRun.started_at) < now - RUN_DAYS * 86_400))
             s.commit()
+        desk.prune(now)
         return f"{events} events pruned; {maintain()['freed_pages']} pages given back"
     record("maintenance", run)
 

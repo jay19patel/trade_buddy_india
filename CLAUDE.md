@@ -23,6 +23,7 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
                               research/views ─► api/routes/research ─► dashboard
    worker, evening: research/ideas ─► Idea ─► plans.draft ─► TradePlan (DRAFT) ─► the owner approves (API)
    app/trader.py, every 3 s: FYERS quotes ─► triggers ─► risk.refuse ─► paper.py | fyers_orders.py ─► TradePlan, PlanOrder
+   worker, quick: app/agents (LiteLLM) judge ideas, the plan, open trades ─► AgentRun, AgentDecision ─► the AI page; paper only, if let
    core/events.publish ─► EventLog table ─► EventHub (API follows the table) ─► /ws
 ```
 
@@ -40,6 +41,8 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
 - `app/risk.py`: the stop-everything switch, the limits, and which mode is allowed. `app/trader.py`: the process that deals.
   Every plan is dealt on paper; in semi and live `plans.copy` puts a real trade (`TradePlan.paper_id`) beside each one entered.
 - `app/morning.py`: the 08:45 check.
+- `app/agents/`: the five AI agents. `llm.py` (the only code that talks to a model: LiteLLM, fallbacks, keys masked), `base.py` (the run's log,
+  the day's limit), one file an agent, `score.py` (was listening to them worth it), `desk.py` (who they are, running one, what the page reads).
 - `app/journal.py`: finished trades with the owner's note, and the week's review. `app/watch.py`: the watchlist; its live alerts run on a thread
   of the trader process, apart from dealing, and the worker checks the day's range in the evening. `app/news.py`: the companies' announcements.
 - `app/reports.py`: the daily and weekly PDFs, kept in the `Report` table and mailed only when the owner asks.
@@ -82,6 +85,8 @@ Enforced by tests (`backend/tests`).
     there outside this app is written down as a sale (leg `outside`) before this app sells, so nothing is sold twice.
 15. **No claim without a record.** Odds come from the held-out part of a backtest, after costs, from 30 trades up; else the page
     says "Not enough history" or "Not validated". A strategy that lost there is not drafted.
+16. **Agents judge, code deals.** A model never sets an entry, a size or a limit, and its answer is checked before it is used. What an agent
+    approves (`approved_by`) is never copied to real money; it may only close, or raise the stop of, a paper trade an agent approved. Off by default.
 
 ## Extension Points
 
@@ -90,6 +95,7 @@ Enforced by tests (`backend/tests`).
 - **A table or column:** change `core/models.py`, then `make migration m="..."` and read what it wrote. Never edit an old revision.
 - **A screen:** an entry in `SCREENS` and a column of the same name on `Metric`. The page follows.
 - **A strategy:** copy `strategies/_template.py`, and raise its `version` when its rule changes: old results then no longer count.
+- **An agent:** a module in `app/agents/` with `due()` and `run(log)`, an entry in `AGENTS` in `desk.py`, and what calls it in `worker.py`.
 - **A job:** a task and an entry in `JOBS` in `worker.py`. The System page follows.
 - **A page:** a folder under `frontend/src/app/(dashboard)/`, an entry in `components/layout/nav.ts`, reads
   via `useApi()`, writes via `api()`. If an event makes its data stale, add it in `lib/live.tsx`.

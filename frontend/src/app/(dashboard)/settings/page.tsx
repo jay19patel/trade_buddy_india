@@ -6,6 +6,7 @@ import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 
 import { FyersTab } from "@/components/broker/connect";
+import { AiTab } from "@/components/settings/ai";
 import { CalendarTab } from "@/components/settings/calendar";
 import { FormContext, type FormState } from "@/components/settings/fields";
 import { NotifyTab, SecurityTab } from "@/components/settings/sections";
@@ -19,10 +20,11 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/live";
 import type { SettingsResponse } from "@/lib/types";
 
-const SECRETS = ["email_smtp_pass", "fyers_secret"];
+const SECRETS = ["email_smtp_pass", "fyers_secret", "ai_key", "ai_key_2", "ai_key_3"];
 
 const TABS = [
   { value: "trading", label: "Trading" },
+  { value: "ai", label: "AI" },
   { value: "notifications", label: "Notifications" },
   { value: "calendar", label: "Calendar" },
   { value: "fyers", label: "FYERS" },
@@ -136,6 +138,9 @@ export default function SettingsPage() {
               <CardContent className="p-5">
                 <TabsContent value="trading">
                   <TradingTab />
+                </TabsContent>
+                <TabsContent value="ai">
+                  <AiTab />
                 </TabsContent>
                 <TabsContent value="notifications">
                   <NotifyTab />

@@ -485,6 +485,79 @@ export interface JobQueue {
   error: string;
 }
 
+export interface AgentRun {
+  id: number;
+  agent: string;
+  label: string;
+  started_at: number;
+  status: "running" | "done" | "failed";
+  ms: number | null;
+  summary: string;
+  error: string;
+  /** The latest thing it did. */
+  step: string;
+  model: string;
+  tokens_in: number;
+  tokens_out: number;
+  calls: number;
+  /** Dollars; null when the model has no known price. */
+  cost: number | null;
+}
+
+export interface AgentRunDetail extends AgentRun {
+  steps: { at: number; text: string }[];
+  sent: string;
+  answer: unknown;
+}
+
+export interface Agent {
+  id: string;
+  label: string;
+  does: string;
+  schedule: string;
+  next_run: number | null;
+  state: "running" | "queued" | "failed" | "idle" | "off";
+  place: number | null;
+  note: string;
+  last: AgentRun | null;
+}
+
+export interface AgentDecision {
+  id: number;
+  run_id: number;
+  agent: string;
+  at: number;
+  symbol: string;
+  strategy: string;
+  action: string;
+  confidence: number;
+  reason: string;
+  risk: string;
+  outcome: string;
+  /** After costs, in percent; null until it is over. */
+  result_pct: number | null;
+}
+
+interface AgentScore {
+  trades: number;
+  won_pct: number | null;
+  average_pct: number | null;
+}
+
+export interface AgentsOverview {
+  on: boolean;
+  enabled: boolean;
+  auto: boolean;
+  models: string[];
+  queue_error: string;
+  today: { cost: number; calls: number; most_cost: number; most_calls: number };
+  scan: { at: number; text: string } | null;
+  agents: Agent[];
+  runs: AgentRun[];
+  decisions: AgentDecision[];
+  record: { agent: string; needed: number; all: AgentScore; yes: AgentScore }[];
+}
+
 export interface DatasetStatus {
   name: string;
   label: string;

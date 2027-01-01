@@ -1,4 +1,4 @@
-import { Activity, Bell, BookOpen, CalendarDays, CandlestickChart, ClipboardCheck, Coins, FileText, Layers, LineChart, Megaphone, PieChart, Radio, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Bell, BookOpen, Bot, CalendarDays, CandlestickChart, ClipboardCheck, Coins, FileText, Layers, LineChart, Megaphone, PieChart, Radio, ReceiptText, Settings, Sigma, Wallet, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -15,6 +15,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: "/plan", label: "Trade Plan", icon: ClipboardCheck, tint: "bg-[#34c759]" },
       { href: "/monitor", label: "Live Monitor", icon: Radio, tint: "bg-[#ff2d55]" },
+      { href: "/agents", label: "AI Agents", icon: Bot, tint: "bg-[#5856d6]" },
     ],
   },
   {

@@ -9,8 +9,7 @@ Each stage rests on the one before it. Update this file when a stage is done or 
 
 - NSE's daily files, downloaded on a schedule, checked, stored, adjusted for splits and bonuses.
 - Sectors against the Nifty, with their stocks; pre-open prices, short sales and ETF NAVs, kept from January 2027.
-- A trading calendar, retries every 15 minutes until the day is in, checks that each file is whole, and alerts by email or
-  Telegram.
+- A trading calendar, retries every 15 minutes until the day is in, checks that each file is whole, and alerts by email.
 - Screens by holding period, ETF comparison, F&O analysis, diversification.
 
 ## Done: ideas, a plan for the next day, and its trades
@@ -23,13 +22,21 @@ Each stage rests on the one before it. Update this file when a stage is done or 
 - A journal that fills itself, with the owner's notes and a weekly review; a watchlist with price alerts; the companies'
   announcements in NSE's own summary; and the daily and weekly reports as PDFs, sent by email on a button.
 
+## Done: AI agents
+
+- Five agents that judge what the code found: Researcher, Fund Manager, Intraday, Trade Manager, Strategy Scientist. Any model LiteLLM knows,
+  with two fallbacks, and a limit a day. Off by default; they advise, and deal only on paper and only when let.
+- Every idea they judge is scored later, taken or not, against the code alone. Until 30 finished trades on each side nothing is claimed.
+- Not done: no run with a real model yet. Whether they help is not known.
+
 ## 1. Find a strategy that earns money
 
-On 1 January 2027 the short-term trend rule lost 2.5% a trade after costs in its held-out period (718 trades from 400 days of
-prices), so nothing is drafted from it. This decides whether real money is worth risking, and no later stage does.
+On 1 January 2027, on 747 days of prices, no strategy earned money in its held-out period after costs: short-term trend lost 0.58% a
+trade (3,187 trades), intraday breakout 0.17% (137 trades), and the long trend had 6 trades, too few to say. This decides whether real money
+is worth risking, and no later stage does, nor do the agents.
 
-- Run the 1,100-day history, then the backtest: 400 days is one kind of market, and too few for the long trend.
-- Run the intraday backtest while logged in to FYERS. Until then that strategy is not validated.
+- Tried once, and not added: each month the 20 strongest of the 200 most traded stocks. January 2025 to January 2027 it made 13.7% after
+  costs; all 200 held equally made 14.8% before costs.
 - Change one rule at a time, raise its `version`, and judge it only on the held-out part.
 - Keep each day's surveillance list and results dates from now on, so a backtest can apply them.
 - The older screens on the Stocks page are still untested.

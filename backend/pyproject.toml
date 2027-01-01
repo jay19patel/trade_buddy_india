@@ -14,6 +14,7 @@ dependencies = [
     "celery[redis]>=5.5,<5.7",
     "kombu<5.7",  # from 5.7 on it needs Redis 6.2; Ubuntu 22.04 has 6.0
     "fpdf2>=2.8,<3",
+    "litellm==1.106.2",  # pinned: 1.82.7, 1.82.8 and 1.107.0 on PyPI were malicious. Read the release's security notes before raising it
 ]
 
 [project.optional-dependencies]

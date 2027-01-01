@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from datetime import time as clock
 from typing import Any
 
-from sqlmodel import col, delete, select, update
+from sqlmodel import col, delete, func, select, update
 
 from app import settings
 from app.backtest import engine
@@ -176,12 +176,12 @@ def edit(id: int, changes: dict[str, Any]) -> None:
         raise Refused("it was changed elsewhere a moment ago")
 
 
-def approve(id: int) -> None:
+def approve(id: int, by: str = "you") -> None:
     p = get(id)
     if p.day < calendar.today():
         raise Refused("this plan's day is over")
     check(p)
-    if not move(id, "APPROVED", "approved by you"):
+    if not move(id, "APPROVED", f"approved by {'an AI agent, on paper only' if by == 'agent' else by}", approved_by=by):
         raise Refused(f"a plan that is {p.status} cannot be approved")
 
 
@@ -222,6 +222,19 @@ def ask_close(id: int) -> None:
     if get(id).status != "OPEN":
         raise Refused("this plan has no open position")
     put(id, close_asked=True)
+
+
+def raise_stop(id: int, price: float) -> None:
+    """Up only: a stop is never moved away from the price."""
+    with session() as s:
+        done = s.exec(update(TradePlan).where(
+            col(TradePlan.id) == id, col(TradePlan.status) == "OPEN", func.coalesce(TradePlan.stop_now, TradePlan.stop) < price, col(TradePlan.last) > price,
+        ).values(stop_now=round(price, 2))).rowcount
+        if done:
+            s.add(PlanEvent(plan_id=id, at=time.time(), status="TRAIL", reason=f"the stop was raised to ₹{price:,.2f} by an AI agent"))
+        s.commit()
+    if not done:
+        raise Refused("a stop can only be raised, to below the last price, on an open trade")
 
 
 def let_go(id: int) -> None:

@@ -44,10 +44,20 @@ make dev                  # API :8000, worker, trader, dashboard :3000
 3. Wahin "Replay the strategies on past prices" (backtest) chalao, phir "Make the next day's ideas and drafts again".
 4. **Settings → Trading** me apna capital aur risk dalo.
 5. FYERS jodo (neeche). Live price wahin se aata hai, isliye paper trading ke liye bhi login chahiye.
-6. Telegram alert ke liye `.env` me `TELEGRAM_BOT_TOKEN` aur `TELEGRAM_CHAT_ID` dalo, restart karo, phir Settings → Notifications me on karo.
 
 Long-term rule ka backtest karna ho to "Download the prices of the last 1100 days" bhi ek baar chalao. Isme lagbhag ek ghanta lagta hai
-aur tab tak doosre jobs rukte hain, isliye weekend par chalao.
+aur tab tak data ke doosre jobs rukte hain, isliye weekend par chalao.
+
+### AI agents (optional)
+
+1. **Settings → AI** me model aur uski API key dalo, jaise `anthropic/claude-opus-5-6`, `openai/...` ya `gemini/...`. Naam LiteLLM wale hain:
+   [list](https://docs.litellm.ai/docs/providers). Chaho to do fallback model bhi: pehla fail ho to agla pucha jaata hai.
+   **Apne computer ka model (muft):** [Ollama](https://ollama.com) chalu rakho, **Find local LLMs** dabao aur list me se chuno. Key nahi chahiye, aur data bahar nahi jaata.
+2. Save karo, **Test the models** dabao, phir **AI agents** on karo.
+3. **AI Agents** page par dekho kaun chal raha hai, kaun line me hai, har run ka log, kharcha, aur kya unki salah se fayda hua.
+
+Shuru me agents sirf salah dete hain. "Let them trade on paper" on karoge to wo paper plan khud approve karte hain. **Asli paise ka trade agent kabhi nahi
+karta.** Ideas, plans aur company news ka text us AI company ko jaata hai jiski key dali hai. Keys database me bina encryption ke rehti hain.
 
 ### FYERS jodna
 
@@ -62,7 +72,7 @@ App Secret aur din ka token database me rehte hain, bina encryption ke. API inhe
 
 | Time | Kya hota hai | Tum kya karo |
 |---|---|---|
-| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report Telegram ya email par | **Trade Plan** me Approve, Edit ya Reject karo |
+| 18:30 se | Data aata hai, check hota hai, kal ka plan banta hai, report email par | **Trade Plan** me Approve, Edit ya Reject karo |
 | 08:45 | Login, live price, trader aur company news ka check | FYERS login karo. Alert me news ho to plan dobara dekho |
 | 09:15 | Approved plans ARMED hote hain | **Live Monitor** dekho |
 | Din me | Trigger par entry, phir stop, target ya time par exit | SEMI-AUTO me 5 minute ke andar Confirm dabao |
@@ -115,6 +125,7 @@ Sidebar din ke hisaab se hai: Trading, My money, Review, Research, Admin. Har se
 | News | Companies ne NSE ko jo bataya, NSE ke apne summary me. Har ghante padha jaata hai, 30 din rakha jaata hai |
 | Trade Plan | Agle trading day ka mood, paisa aur risk; plans ko approve, edit, reject; neeche saare ideas. Idea par click karo to chart aur reasons |
 | Live Monitor | Live price, P&L, confirm, kill switch, mode, audit log |
+| AI Agents | Paanch agents: kaun chal raha hai, kya kaha, log, kharcha, aur unki salah ka record |
 | Portfolio | Tumhara paisa: kitna dala, kaise banta, har holding, kya karna hai |
 | Positions, Orders | FYERS account: balance, positions, shares, orders |
 | Performance | Paper aur asli results alag, plan vs actual, aur FYERS account ke saare trades |
@@ -122,7 +133,7 @@ Sidebar din ke hisaab se hai: Trading, My money, Review, Research, Admin. Har se
 | PDF Reports | Saari PDF ek list me: dekho, download karo, ya "Send email" |
 | Market, Stocks, ETFs, Options, Diversify | Research. Sectors ka score Stocks → Sectors me hai |
 | Data & system | Kaunsa job chal raha hai, kaun line me hai, kya poora hua ya fail. Har job yahan se dobara chala sakte ho |
-| Settings | Capital, risk, time, holidays, alerts, FYERS, PIN |
+| Settings | Capital, risk, time, AI models, holidays, alerts, FYERS, PIN |
 
 Trading capital (Settings) aur Portfolio page ka paisa alag hain: Portfolio tum haath se bharte ho.
 
@@ -145,6 +156,7 @@ Gmail, aur password ki jagah [App Password](https://myaccount.google.com/apppass
 | Plan FAILED, shares abhi bhi hain | FYERS app se khud becho. Ye app us position ko ab nahi dekhta |
 | Setting badli par ideas wahi hain | Data & system me "Make the next day's ideas and drafts again" chalao |
 | "email is not set up" ya "email failed" | Upar "PDF email par bhejna" dekho. Gmail me App Password hi lagta hai |
+| Agent "failed" | AI Agents me us run par click karo: har model ka error likha hai. Key, model ka naam ya credit dekho |
 | Redis error | Redis chalu karo, phir `make dev` |
 
 ## Data

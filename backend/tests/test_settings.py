@@ -22,5 +22,5 @@ def test_invalid_changes_are_refused_with_the_field_named() -> None:
 
 
 def test_a_stored_value_that_no_longer_validates_loses_only_itself() -> None:
-    s = from_stored({"email_smtp_port": -1, "email_to": "a@b.in", "notify_telegram": True, "delta_active": True})
+    s = from_stored({"email_smtp_port": -1, "email_to": "a@b.in", "notify_email": True, "delta_active": True})
     assert s.email_smtp_port == 587 and s.email_to == "a@b.in"

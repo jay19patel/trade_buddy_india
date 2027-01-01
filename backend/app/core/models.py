@@ -436,6 +436,7 @@ class TradePlan(SQLModel, table=True):
     reason: str = ""  # of the last change
     note: str = ""  # the owner's, in the journal once it is closed
     mistake: str = ""  # a key of `journal.LABELS`, or none
+    approved_by: str = ""  # agent: no person did, so it is never copied to FYERS; else the owner
 
 
 class PlanEvent(SQLModel, table=True):
@@ -465,6 +466,49 @@ class PlanOrder(SQLModel, table=True):
     filled: int = 0
     price: float | None = None
     message: str = ""
+
+
+# -- the AI agents ----------------------------------------------------------------------------------
+
+
+class AgentRun(SQLModel, table=True):
+    """One run of an agent, with all that was sent and answered. Kept 90 days."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    agent: str = Field(index=True)
+    started_at: float = Field(index=True)
+    status: str = "running"  # running | done | failed
+    ms: float | None = None
+    summary: str = ""
+    error: str = ""
+    model: str = ""  # the one that answered
+    tokens_in: int = 0
+    tokens_out: int = 0
+    calls: int = 0
+    cost: float | None = None  # dollars; None: the model has no known price
+    steps: Any = Field(sa_column=Column(JSON))  # [{at, text}]
+    sent: str = ""
+    answer: Any = Field(default=None, sa_column=Column(JSON))
+
+
+class AgentDecision(SQLModel, table=True):
+    """What an agent said of one trade, and how that trade went, taken or not."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(default=0, index=True)
+    agent: str = Field(default="", index=True)
+    at: float = 0
+    day: date = Field(index=True)  # the trading day it is for
+    symbol: str = Field(index=True)
+    strategy: str = ""
+    plan_id: int | None = None
+    action: str  # good | neutral | bad | take | skip | wait | hold | close | raise_stop | propose
+    confidence: int
+    reason: str
+    risk: str = ""
+    setup: Any = Field(default=None, sa_column=Column(JSON))  # the levels, to score it by
+    outcome: str = ""  # won | lost | not entered | no prices; "" until it is over
+    result_pct: float | None = None  # after costs
 
 
 # -- the watchlist, company news and the PDF reports ------------------------------------------------

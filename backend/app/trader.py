@@ -102,7 +102,7 @@ def broker(mode: str, price: Callable[[str], float]) -> Broker:
 
 
 def tell(subject: str, text: str, level: str = "info") -> None:
-    """To the dashboard, and by email or Telegram on a thread: a slow message must not delay a sale."""
+    """To the dashboard, and by email on a thread: a slow message must not delay a sale."""
     publish("TradeAlert", f"{subject}: {text}", level)
     threading.Thread(target=notifier.send, args=(settings.load(), subject, text), daemon=True).start()
 
@@ -228,7 +228,7 @@ class Trader:
     def _copy(self, p: TradePlan, now: datetime) -> None:
         """A paper trade was entered: the same with real money, if the mode says so."""
         mode = settings.load().mode
-        if mode == "paper":
+        if mode == "paper" or p.approved_by == "agent":  # no person said yes to this one
             return
         real = plans.copy(p, mode, now.timestamp())
         if mode == "semi":
