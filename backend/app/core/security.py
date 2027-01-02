@@ -20,6 +20,7 @@ from app.config import DEFAULT_AUTH_PIN, get_config
 from app.core.db import kv_get, kv_set
 
 COOKIE = "tb_session"
+BROWSER_COOKIE = "tb_browser"
 TICKET_SECONDS = 60
 _hasher = PasswordHasher()
 _redeemed: dict[str, int] = {}  # ticket nonce -> its expiry: each ticket opens one socket
@@ -83,6 +84,22 @@ def valid_session(token: str | None, now: float | None = None) -> bool:
         return False
     expected = hmac.new(_secret(), expires.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, expected)
+
+
+def _sign_browser(id: str) -> str:
+    return hmac.new(_secret(), f"browser:{id}".encode(), hashlib.sha256).hexdigest()  # never a session's signature
+
+
+def issue_browser() -> str:
+    """Marks a browser the right PIN was typed in. It opens nothing: strangers' wrong PINs just do not lock it out."""
+    id = secrets.token_hex(8)
+    return f"{id}.{_sign_browser(id)}"
+
+
+def known_browser(token: str | None) -> str:
+    """Its id, or "" for one never logged in since the PIN was last changed."""
+    id, _, sig = (token or "").partition(".")
+    return id if sig and hmac.compare_digest(sig.encode(), _sign_browser(id).encode()) else ""
 
 
 def _sign_ticket(body: str) -> str:

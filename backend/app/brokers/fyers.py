@@ -49,6 +49,10 @@ class RateLimited(BrokerError):
     status = 429
 
 
+class Paused(RateLimited):
+    """This app is holding back after a `RateLimited`: FYERS was not asked."""
+
+
 def login_url(app_id: str, redirect: str, state: str) -> str:
     return f"{BASE}/generate-authcode?" + urlencode({"client_id": app_id, "redirect_uri": redirect, "response_type": "code", "state": state})
 

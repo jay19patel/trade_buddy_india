@@ -52,9 +52,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
 
   return (
     <LiveProvider>
+        <a href="#page" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">Skip the menu</a>
         <PriceTicker />
         <Sidebar />
-        <div className="min-w-0 pt-(--ticker-h) lg:pl-64">
+        <div id="page" tabIndex={-1} className="min-w-0 pt-(--ticker-h) outline-none lg:pl-64">
           <Header />
           {error && (
             <div className="flex items-center gap-2 bg-warn-soft px-4 py-2 text-[13px] text-amber-900 lg:px-6">

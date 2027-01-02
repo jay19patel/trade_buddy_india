@@ -8,7 +8,7 @@ import { num } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { AgentRunDetail } from "@/lib/types";
 
-const time = (ts: number) => new Date(ts * 1000).toLocaleTimeString("en-GB");
+const time = (ts: number) => new Date(ts * 1000).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" });
 const BOX = "max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-secondary p-3 font-mono text-[11.5px] leading-relaxed";
 
 export const dollars = (v: number | null) => (v === null ? "price not known" : `$${v.toFixed(3)}`);

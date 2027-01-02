@@ -1,0 +1,36 @@
+
+== A. Exit 3 baar reject -> app position chhod deta hai, stop pehle hi cancel
+   real plan=FAILED held=100 broker stop=['cancelled'] exit orders=3
+   the sell order was rejected 3 times: price outside circuit limits
+
+== B. 429 rate limit order par 'rejected' ban jata hai, pause nahi lagta
+   State(status='rejected', filled=0, price=None, broker_id='', message='FYERS says too many requests: limit')
+
+== C. Stop tukdon mein fill ho raha ho -> usko cancel karke naya stop bache shares se bada
+   kharide=100, stop ne 70 beche, bache 30; naya stop qty=60 (TB2S2)
+
+== D. 'Day loss' mein purane dino ka P&L
+   aaj price hila hi nahi (kal bhi 79): day pnl=-2182, limit=-2000, limit_hit=True
+   kal 180 tha, aaj 140 (aaj ka nuksan 4000): day pnl=+3912, limit_hit=False
+
+== E. 1:1 bonus ka ex-date, position open
+   status=CLOSED reason='stop: sold at ₹49.98' pnl=-5080 (asli nuksan lagbhag 0)
+
+== F. Stop + close all jab order ORDER_PLACED mein ho
+   status=OPEN held=100 close_asked=False
+
+== G. Ek plan ka anjaan exception baaki positions ka exit rok deta hai
+   tick error=unexpected (jaise sqlite locked ya KeyError); INFY real=OPEN (stop 95, price 94), exit bheja=False
+
+== G2. G ka asli raasta: order history ka anjaan status KeyError deta hai, BrokerError nahi
+   KeyError 'modified'
+
+== H. Agli subah FYERS login nahi -> swing position par naya stop nahi
+   agle din bheje gaye stop orders=0, held=100, alert='Trading has a problem: no live prices: log in to FYERS first. Check wh'
+
+== I. Charges haath se (formula yahan alag likha hai)
+   delivery 25 @ 800->840: haath=107.48 code=107.48 net P&L=892.52
+   intraday 40 @ 500->495: haath=21.13 code=21.13 net P&L=-221.13
+   delivery 198 @ 101->94.95: haath=105.20 code=105.20 net P&L=-1303.10
+
+2.4s

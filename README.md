@@ -22,7 +22,7 @@ aur kyun. Jo plan tum approve karte ho, sirf wahi chalta hai.
    "Replay the strategies on past prices", and after it "Make the next day's ideas and drafts again".
 3. **Every evening, after 18:30:** open **Trade Plan** and approve, edit or reject each plan. A draft never trades by itself.
 4. **Every trading morning:** log in to FYERS in **Settings → FYERS**. Live prices come from there, in PAPER mode too.
-5. **During market hours:** watch **Live Monitor**. **STOP EVERYTHING** stops new trades at once.
+5. **During market hours:** watch **Live Monitor**. **STOP**, at the top of every page, stops new trades at once.
 6. **After the close:** check **Performance**, and write a note in the **Journal**.
 7. **Stop:** run `docker compose stop`, and press Ctrl + C where the dashboard runs.
 
@@ -97,8 +97,11 @@ Jo plan approve nahi hua, wo kabhi nahi chalta. Data purana ya adhura ho to naya
 | Mode | Kya hota hai | Kya chahiye |
 |---|---|---|
 | **PAPER** | Nakli trade: live price, slippage aur charges ke saath | kuch nahi, yahi default hai |
-| **SEMI-AUTO** | Paper trade, aur entry par alert. Confirm dabane par wahi trade FYERS me bhi | `LIVE_TRADING=true`, apna PIN, likhkar confirm |
-| **LIVE AUTO** | Har paper trade apne aap FYERS me bhi, utni hi quantity me | upar ka sab, aur 30 trading days ke paper results |
+| **SEMI-AUTO** | Paper trade, aur entry par alert. Confirm dabane par wahi trade FYERS me bhi | `LIVE_TRADING=true`, apna PIN, ek test email jo pahunch chuka ho, likhkar confirm |
+| **LIVE AUTO** | Har paper trade apne aap FYERS me bhi, utni hi quantity me | upar ka sab, aur 30 trading days ke paper results jo kul profit me hon |
+
+**Asli paisa sirf us rule par lagta hai jisne backtest me charges ke baad kamaya ho** (30 ya zyada trades). Baaki paper par hi rehte hain.
+Sirf SEMI-AUTO me 1 share ka trade kisi bhi rule se ja sakta hai, taaki FYERS ka raasta test ho sake.
 
 **Paper trade har mode me chalta hai, asli trade uske saath alag record hota hai:**
 
@@ -110,11 +113,15 @@ Jo plan approve nahi hua, wo kabhi nahi chalta. Data purana ya adhura ho to naya
 Asli orders se pehle: FYERS ka **trading app** (non-trading app se order nahi jaata), registered **static IP**, aur delivery shares bechne
 ke liye DDPI ya eDIS. **Asli order ka code abhi sirf nakli FYERS ke saath test hua hai.** Pehla asli order 1 share ka SEMI-AUTO me karo.
 
-**STOP EVERYTHING** (Live Monitor) turant naye trades rokta hai, aur chaho to khule positions bhi bech deta hai. Din ki loss limit lagne par naye
+**STOP** (har page par sabse upar) turant naye trades rokta hai, aur chaho to khule positions bhi bech deta hai. Din ki loss limit lagne par naye
 trades apne aap band ho jaate hain.
 
 Asli position ka stop order FYERS ke paas hota hai, app band ho tab bhi. **Lekin target aur time exit sirf app chalne par hote hain,** aur
-overnight position ka stop roz subah app hi lagata hai. Isliye market ke time app aur internet chalu rakho.
+overnight position ka stop roz subah FYERS login ke baad app hi lagata hai. **Login nahi kiya to us din koi stop nahi hai.** Market khulne se
+aadha ghanta pehle se app har 15 minute yaad dilata hai. Isliye market ke time app aur internet chalu rakho.
+
+Bonus ya split ke din app stop, target aur quantity khud badalta hai. Asli trade me bonus ke naye shares nahi gine jaate, kyunki wo demat me baad me
+aate hain: unhe trade khatam hone ke baad khud dekho. Rights ya demerger me app sirf batata hai, stop tum dekho.
 
 ## Pages
 

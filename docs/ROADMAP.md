@@ -37,6 +37,7 @@ is worth risking, and no later stage does, nor do the agents.
 
 - Tried once, and not added: each month the 20 strongest of the 200 most traded stocks. January 2025 to January 2027 it made 13.7% after
   costs; all 200 held equally made 14.8% before costs.
+- Since 2 January 2027 a plan on a time is entered at 09:20, not 10:00: the backtest buys at the open.
 - Change one rule at a time, raise its `version`, and judge it only on the held-out part.
 - Keep each day's surveillance list and results dates from now on, so a backtest can apply them.
 - The older screens on the Stocks page are still untested.
@@ -63,7 +64,10 @@ trade is analysed by day, hour, strategy, market and stock.
 - Orders are written (`backend/app/brokers/fyers_orders.py`) and tested against a pretended FYERS only. Before real money: the
   "trading app", a registered static IP, one share bought and sold by hand-confirmed order, and a contract note compared
   with `backend/app/backtest/costs.py`.
-- Selling shares held overnight needs DDPI or an eDIS authorisation at the depository: check it is in place.
+- Selling shares held overnight needs DDPI at the depository. In semi and live the 08:45 check reads it from FYERS and says when it is missing.
+- The stop of an overnight position is a day order, placed again each morning after the login. A GTT order at FYERS would stay without one. Not done:
+  FYERS' documents do not say how the order a GTT fires is tied to it, and guessing could sell a position twice. Find out with one share first.
+- FYERS treats a stop order (SL-M) as a limit order with a protection range of its own: see how it fills in a fast fall, with one share.
 
 ## 5. Options
 

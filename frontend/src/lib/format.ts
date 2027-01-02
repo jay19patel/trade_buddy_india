@@ -61,9 +61,15 @@ export function day(v: string | null | undefined, year = true): string {
   return new Date(`${v}T00:00:00Z`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", ...(year && { year: "numeric" }), timeZone: "UTC" });
 }
 
+/** In Indian time, wherever the browser is. */
 export function dateTime(ts: N): string {
   if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(ts * 1000).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
+
+/** Whether a price seen to move at `ts` can still be called live: the trader, too, takes one for old after two minutes. */
+export function isFresh(ts: N): boolean {
+  return !!ts && Date.now() / 1000 - ts < 120;
 }
 
 export function ago(ts: N): string {

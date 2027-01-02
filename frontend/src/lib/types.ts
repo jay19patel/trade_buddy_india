@@ -780,6 +780,8 @@ export interface LiveTrading {
   not_allowed: { semi: string; live: string };
   typed: { semi: string; live: string };
   trader: TraderState;
+  /** Whether there is a FYERS login now: no live prices without one. */
+  connected: boolean;
   plans: TradePlan[];
   orders: PlanOrder[];
   log: PlanEvent[];

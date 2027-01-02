@@ -40,7 +40,7 @@ NSE files ─► nse/client ─► nse/datasets (read) ─► nse/sync (store, k
 - `app/plans.py`: a plan's life; `plans.move` is the only way its status changes. `app/triggers.py`: when to enter and leave. Pure.
 - `app/risk.py`: the stop-everything switch, the limits, and which mode is allowed. `app/trader.py`: the process that deals.
   Every plan is dealt on paper; in semi and live `plans.copy` puts a real trade (`TradePlan.paper_id`) beside each one entered.
-- `app/morning.py`: the 08:45 check.
+- `app/morning.py`: the 08:45 check, and the guard that tells every few minutes when the trader is down.
 - `app/agents/`: the five AI agents. `llm.py` (the only code that talks to a model: LiteLLM, fallbacks, keys masked), `base.py` (the run's log,
   the day's limit), one file an agent, `score.py` (was listening to them worth it), `desk.py` (who they are, running one, what the page reads).
 - `app/journal.py`: finished trades with the owner's note, and the week's review. `app/watch.py`: the watchlist; its live alerts run on a thread
@@ -83,8 +83,10 @@ Enforced by tests (`backend/tests`).
     up, never sent again and never assumed.
 14. **Paper leads, one way.** A paper trade's end ends its real copy; what happens in FYERS ends only the real one. What was sold
     there outside this app is written down as a sale (leg `outside`) before this app sells, so nothing is sold twice.
+    A position is never given up because its sale was rejected: it is tried again, with a stop at FYERS meanwhile.
 15. **No claim without a record.** Odds come from the held-out part of a backtest, after costs, from 30 trades up; else the page
-    says "Not enough history" or "Not validated". A strategy that lost there is not drafted.
+    says "Not enough history" or "Not validated". A strategy that lost there is not drafted, and only one that earned there gets
+    real money (`risk.unproven`); one share in semi may go, to test the way to FYERS.
 16. **Agents judge, code deals.** A model never sets an entry, a size or a limit, and its answer is checked before it is used. What an agent
     approves (`approved_by`) is never copied to real money; it may only close, or raise the stop of, a paper trade an agent approved. Off by default.
 

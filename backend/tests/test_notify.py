@@ -18,6 +18,14 @@ def test_it_is_off_until_it_is_switched_on_and_complete() -> None:
         assert notifier.enabled(ON.model_copy(update=missing)) == []
 
 
+def test_it_is_tested_once_a_message_went_to_these_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(notifier, "_email", lambda *_: None)
+    assert not notifier.tested(ON)
+    notifier.send(ON, "Test", "x")
+    assert notifier.tested(ON)
+    assert not notifier.tested(ON.model_copy(update={"email_to": "c@d.in"})) and not notifier.tested(ON.model_copy(update={"notify_email": False}))
+
+
 def test_a_failure_never_says_the_password(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     def refuse(*_: object, **__: object) -> None:
         raise smtplib.SMTPAuthenticationError(535, b"bad login me very-secret")

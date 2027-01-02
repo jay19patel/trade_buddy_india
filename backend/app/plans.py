@@ -23,6 +23,7 @@ NEXT = {
     "ARMED": {"TRIGGERED", "SKIPPED", "EXPIRED", "CANCELLED"}, "TRIGGERED": {"ORDER_PLACED", "SKIPPED", "CANCELLED", "FAILED"},
     "ORDER_PLACED": {"OPEN", "SKIPPED", "FAILED"}, "OPEN": {"CLOSED", "FAILED"},
 }
+BUY_AT = "09:20"  # near the open, where the backtest buys; not at it, when the first prices still jump
 WAITING = ("DRAFT", "APPROVED", "ARMED")
 EDITABLE = ("trigger", "at", "since", "until", "level", "volume_x", "with_index", "low", "high", "stop", "target", "target2", "trail", "qty", "exit_by")
 
@@ -64,7 +65,7 @@ def _from(i: Idea) -> TradePlan:
     s_, breakout, intraday = settings.load(), engine.classes()[i.strategy].breakout, i.horizon == "intraday"
     return TradePlan(
         day=i.for_day, created=time.time(), symbol=i.symbol, ticker=ticker(i.symbol), sector=i.sector, horizon=i.horizon, strategy=i.strategy,
-        status="DRAFT", trigger="combined" if breakout else "time", level=i.entry if breakout else None, low=i.low, high=i.high, stop=i.stop,
+        status="DRAFT", trigger="combined" if breakout else "time", at=BUY_AT, level=i.entry if breakout else None, low=i.low, high=i.high, stop=i.stop,
         target=i.target, target2=i.target2, trail=s_.trail, qty=i.qty, exit_by=s_.intraday_exit if intraday else None, hold=i.hold, expected=i.expected,
         reason="from tonight's ideas",
     )
@@ -288,6 +289,7 @@ def trader() -> dict[str, Any]:
 def live() -> dict[str, Any]:
     """Today's plans, and everything still open from before."""
     from app import risk
+    from app.brokers import account
 
     s_ = settings.load()
     now = risk.state(s_.mode)
@@ -298,7 +300,7 @@ def live() -> dict[str, Any]:
         "mode": s_.mode, "stopped": now["stopped"], "pnl": now["pnl"], "limit": now["limit"], "limit_hit": risk.limit_hit(now), "most": now["most"],
         "open": sum(p.status == "OPEN" for p in now["active"]), "paper_days": risk.paper_days(), "paper_days_needed": risk.PAPER_DAYS,
         "not_allowed": {m: risk.not_allowed(m) for m in ("semi", "live")}, "typed": risk.TYPED,
-        "trader": trader(),
+        "trader": trader(), "connected": account.connected(),
         "plans": _views((TradePlan.day == calendar.today()) & (TradePlan.status != "DRAFT") | (TradePlan.status == "OPEN")
                         | col(TradePlan.paper_id).in_(select(TradePlan.id).where(TradePlan.status == "OPEN"))),
         "orders": [o.model_dump() for o in orders], "log": [e.model_dump() for e in log],

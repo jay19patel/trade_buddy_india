@@ -15,8 +15,9 @@ from app.errors import AppError, Refused
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 MAX_FAILURES = 5  # per client
-MAX_FAILURES_ALL = 30  # across every client: guessing from many addresses is still guessing
+MAX_FAILURES_ALL = 30  # across every client but the browsers that logged in before: guessing from many addresses is still guessing
 LOCKOUT_SECONDS = 300
+BROWSER_SECONDS = 365 * 86_400
 LOOPBACK = ("127.0.0.1", "::1")
 _failures: dict[str, list[float]] = {}
 _guard = threading.Lock()  # login runs in the threadpool: the count must not lose an update
@@ -35,11 +36,15 @@ class ChangePin(BaseModel):
     new: str
 
 
-def _set_session(response: Response) -> None:
-    response.set_cookie(
-        security.COOKIE, security.issue_session(), max_age=get_config().session_days * 86_400,
-        httponly=True, samesite="lax", path="/",
-    )
+def _scheme(request: Request) -> str:
+    """What the browser used: behind a proxy the request itself arrives over plain http."""
+    return request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+
+
+def _set_session(request: Request, response: Response) -> None:
+    secure = _scheme(request) == "https"
+    for name, value, age in ((security.COOKIE, security.issue_session(), get_config().session_days * 86_400), (security.BROWSER_COOKIE, security.issue_browser(), BROWSER_SECONDS)):
+        response.set_cookie(name, value, max_age=age, httponly=True, samesite="lax", path="/", secure=secure)
 
 
 def _client(request: Request) -> str:
@@ -52,12 +57,13 @@ def _client(request: Request) -> str:
 
 @router.post("/login")
 def login(body: Login, request: Request, response: Response) -> dict:
-    who, now = _client(request), time.time()
+    known = security.known_browser(request.cookies.get(security.BROWSER_COOKIE))
+    who, now = f"browser {known}" if known else _client(request), time.time()
     with _guard:
         for ip in [ip for ip, ts in _failures.items() if now - ts[-1] >= LOCKOUT_SECONDS]:
             del _failures[ip]  # scanners hit the login from new addresses forever; forget the stale ones
         recent = [t for t in _failures.get(who, []) if now - t < LOCKOUT_SECONDS]
-        everyone = sum(1 for ts in _failures.values() for t in ts if now - t < LOCKOUT_SECONDS)
+        everyone = 0 if known else sum(1 for ts in _failures.values() for t in ts if now - t < LOCKOUT_SECONDS)
         if len(recent) >= MAX_FAILURES or everyone >= MAX_FAILURES_ALL:
             first = recent[0] if len(recent) >= MAX_FAILURES else min(t for ts in _failures.values() for t in ts)
             raise TooManyAttempts(f"too many wrong PINs: try again in {int(LOCKOUT_SECONDS - (now - first))}s")
@@ -65,7 +71,7 @@ def login(body: Login, request: Request, response: Response) -> dict:
             _failures[who] = [*recent, now]
             raise Refused("wrong PIN")
         _failures.pop(who, None)
-    _set_session(response)
+    _set_session(request, response)
     return {"authenticated": True, "using_default_pin": security.using_default_pin()}
 
 
@@ -85,14 +91,14 @@ def session_status(request: Request) -> dict:
 def ws_ticket(request: Request) -> dict:
     """Where the live socket is and a one-time ticket into it. Asked through the same /api proxy as
     every other call, so the Host is the backend's own public address."""
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    proto = _scheme(request)
     return {"url": f"{'wss' if proto == 'https' else 'ws'}://{request.headers.get('host', request.url.netloc)}/ws",
             "ticket": security.issue_ticket()}
 
 
 @router.post("/pin")
-def change_pin(body: ChangePin, response: Response) -> dict:
+def change_pin(body: ChangePin, request: Request, response: Response) -> dict:
     """A new PIN ends every other session; this one gets a fresh cookie."""
     security.change_pin(body.current, body.new)
-    _set_session(response)
+    _set_session(request, response)
     return {"ok": True}

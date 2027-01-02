@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { backoff } from "@/lib/api";
-import { compact, crore, day, price, signedPct } from "@/lib/format";
+import { compact, crore, dateTime, day, isFresh, price, signedPct } from "@/lib/format";
 
 describe("numbers", () => {
   it("groups the Indian way and says the sign, so colour is never the only cue", () => {
@@ -22,6 +22,16 @@ describe("day", () => {
   it("keeps the calendar date in any timezone", () => {
     expect(day("2026-12-31")).toBe("31 Dec 2026");
     expect(day(null)).toBe("—");
+  });
+});
+
+describe("times", () => {
+  it("are India's, wherever the browser is", () => {
+    expect(dateTime(Date.UTC(2027, 0, 3, 20, 0) / 1000)).toBe("04 Jan, 01:30");
+  });
+  it("calls a price live for two minutes only", () => {
+    const now = Date.now() / 1000;
+    expect([isFresh(now - 60), isFresh(now - 180), isFresh(null)]).toEqual([true, false, false]);
   });
 });
 

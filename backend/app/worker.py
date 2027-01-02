@@ -34,7 +34,7 @@ from app.backtest import engine, intraday
 from app.brokers import account
 from app.config import get_config
 from app.core import logstore
-from app.core.db import init_db, kv_get, kv_set, maintain, session
+from app.core.db import backup, init_db, kv_get, kv_set, maintain, session
 from app.core.events import publish
 from app.core.models import EventLog, JobRun, News
 from app.market import calendar
@@ -90,12 +90,14 @@ JOBS = {
     "plan.rebuild": Job("Make the next day's ideas and drafts again", "after each new day's data; by hand after changing a limit"),
     "plan.morning": Job("Check the plan, the login, the prices and the news before the market opens", "08:45, Monday to Friday",
                         crontab(minute="45", hour="8", day_of_week="mon-fri", app=celery), quick=True),
+    "plan.guard": Job("Tell when the trader is down or FYERS is not logged in", "every 5 minutes from half an hour before the market opens; only trouble is listed",
+                      crontab(minute="*/5", app=celery), quick=True),
     "news": Job("Read the companies' announcements from NSE", "every hour from 07:35 to 22:35", crontab(minute="35", hour="7-22", app=celery), quick=True),
     "report.daily": Job("Make the day's report as a PDF", "after each new day's data; by hand for a fresh one"),
     "report.weekly": Job("Make this week's review as a PDF", "09:00 on Saturday; by hand for a fresh one", crontab(minute="0", hour="9", day_of_week="sat", app=celery), quick=True),
     "backtest": Job("Replay the strategies on past prices", "10:00 on Sunday; intraday ones only while logged in to FYERS", crontab(minute="0", hour="10", day_of_week="sun", app=celery)),
     **{f"agent.{name}": Job(f"AI: {a.label}", a.schedule, quick=True) for name, a in desk.AGENTS.items()},  # handed over only once the data jobs are done
-    "maintenance": Job("Prune old events, compact the database", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
+    "maintenance": Job("Prune old events, compact the database and copy it", "03:30 every day", crontab(minute="30", hour="3", app=celery)),
 }
 celery.conf.task_routes = {name: {"queue": QUICK} for name, job in JOBS.items() if job.quick}
 _turn = {name: threading.Lock() for name in JOBS}  # a job never runs beside itself
@@ -318,6 +320,12 @@ def morning_check() -> None:
         _call_agent("fund_manager")
 
 
+@celery.task(name="plan.guard")
+def guard() -> None:
+    if text := morning.guard(_now()):
+        record("plan.guard", lambda _: text)
+
+
 @celery.task(name="news")
 def read_news() -> None:
     def run(_: Any) -> str:
@@ -388,7 +396,7 @@ def maintenance() -> None:
             s.exec(delete(JobRun).where(col(JobRun.started_at) < now - RUN_DAYS * 86_400))
             s.commit()
         desk.prune(now)
-        return f"{events} events pruned; {maintain()['freed_pages']} pages given back"
+        return f"{events} events pruned; {maintain()['freed_pages']} pages given back; copied to {backup()}"
     record("maintenance", run)
 
 

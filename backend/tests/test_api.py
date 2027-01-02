@@ -68,6 +68,29 @@ def test_the_pin_buys_a_session_and_wrong_pins_are_limited(client: TestClient) -
     assert client.get("/api/system/status").status_code == 401
 
 
+def test_strangers_wrong_pins_do_not_lock_the_owner_out(client: TestClient) -> None:
+    login(client)
+    client.post("/api/auth/logout")
+    mine = client.cookies[security.BROWSER_COOKIE]
+    client.cookies.clear()
+    for n in range(auth_routes.MAX_FAILURES_ALL):
+        auth_routes._failures[f"10.0.0.{n}"] = [time.time()]
+    assert client.post("/api/auth/login", json={"pin": PIN}).status_code == 429
+    client.cookies.set(security.BROWSER_COOKIE, "0011.forged")
+    assert client.post("/api/auth/login", json={"pin": PIN}).status_code == 429
+    client.cookies.set(security.BROWSER_COOKIE, mine)
+    assert client.get("/api/system/status").status_code == 401  # it opens nothing by itself
+    for _ in range(auth_routes.MAX_FAILURES):
+        assert client.post("/api/auth/login", json={"pin": "000000"}).status_code == 409
+    assert client.post("/api/auth/login", json={"pin": PIN}).status_code == 429  # and may not guess for ever either
+
+
+def test_over_https_the_cookies_stay_on_https(client: TestClient) -> None:
+    plain = client.post("/api/auth/login", json={"pin": PIN}).headers["set-cookie"]
+    safe = client.post("/api/auth/login", json={"pin": PIN}, headers={"x-forwarded-proto": "https"}).headers["set-cookie"]
+    assert "Secure" not in plain and safe.count("Secure") == 2
+
+
 def test_the_live_stream_needs_the_session(client: TestClient) -> None:
     with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws") as ws:
         ws.receive_json()

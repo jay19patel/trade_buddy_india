@@ -18,12 +18,12 @@ from sqlmodel import select
 from app import plans, risk, settings, trader
 from app.brokers import account, paper
 from app.brokers.base import Order, State
-from app.brokers.fyers import NotConnected
+from app.brokers.fyers import NotConnected, RateLimited
 from app.brokers.fyers_orders import FyersOrders, on_tick, tick
 from app.config import DEFAULT_AUTH_PIN, get_config
 from app.core import security
 from app.core.db import kv_set, session
-from app.core.models import PlanEvent, PlanOrder, TradePlan
+from app.core.models import CorporateAction, EquityDay, PlanEvent, PlanOrder, TradePlan
 from app.errors import BrokerError, BrokerTimeout, Refused
 from app.market import calendar
 from app.market.calendar import IST
@@ -306,6 +306,8 @@ def real(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LIVE_TRADING", "true")
     get_config.cache_clear()
     monkeypatch.setattr(security, "using_default_pin", lambda: False)
+    monkeypatch.setattr(risk.notifier, "tested", lambda s: True)
+    monkeypatch.setattr(risk, "unproven", lambda p, mode: "")
 
 
 class Fake:
@@ -351,6 +353,7 @@ def fake(monkeypatch: pytest.MonkeyPatch, real: None) -> Fake:
     monkeypatch.setattr(trader, "broker", lambda mode, price: paper.Paper(price) if mode == "paper" else f)
     settings.save(settings.load().model_copy(update={"mode": "live"}))
     monkeypatch.setattr(risk, "paper_days", lambda: 30)
+    monkeypatch.setattr(risk, "paper_profit", lambda: 1.0)
     return f
 
 
@@ -553,17 +556,265 @@ def test_real_orders_need_the_flag_a_pin_the_words_and_thirty_days(monkeypatch: 
     with pytest.raises(Refused, match="PIN"):
         risk.set_mode("semi", "REAL ORDERS")
     monkeypatch.setattr(security, "using_default_pin", lambda: False)
+    with pytest.raises(Refused, match="no alert would reach you"):
+        risk.set_mode("semi", "REAL ORDERS")
+    monkeypatch.setattr(risk.notifier, "tested", lambda s: True)
     with pytest.raises(Refused, match="type"):
         risk.set_mode("semi", "yes")
     with pytest.raises(Refused, match="30 trading days"):
         risk.set_mode("live", "LIVE AUTO")
+    lost = plan("CLOSED", mode="paper", pnl=-100)
     for n in range(30):
         plan("CLOSED", day=DAY - timedelta(days=n), mode="paper", pnl=1)
+    with pytest.raises(Refused, match="made money"):
+        risk.set_mode("live", "LIVE AUTO")
+    plans.put(lost.id, pnl=0)
     risk.set_mode("live", "LIVE AUTO")
     assert settings.load().mode == "live"
     monkeypatch.setenv("LIVE_TRADING", "false")
     get_config.cache_clear()
     assert "LIVE_TRADING" in risk.refuse(plan(), "live")
+
+
+def test_only_a_strategy_that_earned_gets_real_money_but_one_share_may_test_the_way(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    record = {"label": "Trend", "enough": True, "paused": True}
+    monkeypatch.setattr(risk.engine, "stats", lambda: {"short_term_trend": record})
+    assert "has not earned" in risk.unproven(plan(), "live") and "has not earned" in risk.unproven(plan(qty=1), "live")
+    assert risk.unproven(plan(), "paper") == "" and risk.unproven(plan(qty=1), "semi") == "" and "has not earned" in risk.unproven(plan(qty=2), "semi")
+    record["paused"] = False
+    assert risk.unproven(plan(), "live") == ""
+    record["enough"] = False
+    assert "has not earned" in risk.unproven(plan(), "live") and "has not earned" in risk.unproven(plan(strategy="gone"), "live")
+
+
+def test_a_rejected_sale_is_never_given_up(fake: Fake, quiet: list[str]) -> None:
+    p, feed = plan(), Feed()
+    t = trader.Trader(feed)
+    t.tick(at("10:00"))
+    fake.next = lambda o: State("rejected", message="outside the circuit") if o.stop is None else State("open")
+    feed.price = 111
+    for s in range(0, 30, 3):
+        t.tick(at(f"10:30:{s:02d}"))
+    real = copy_of(p)
+    tries = [o for o in fake.sent if o.key.startswith(f"TB{real.id}X")]
+    assert (real.status, real.held, len(tries)) == ("OPEN", 100, trader.TRIES) and "outside the circuit" in quiet[-1]
+    assert tries[0].limit < 111 and all(on_tick(o.limit) >= 111 for o in tries[1:])
+    assert orders(real, "stop")[-1].status == "open"  # protected while it waits
+    fake.next = lambda o: State("filled", o.qty, o.limit)
+    t.tick(at("10:31:30"))
+    t.tick(at("10:31:33"))
+    assert (copy_of(p).status, copy_of(p).held) == ("CLOSED", 0) and sum(s.filled for s in fake.book.values() if s.status == "filled") == 200  # bought once, sold once
+
+
+def test_a_sale_turned_away_for_too_many_requests_is_sent_again(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    p, feed = plan(), Feed()
+    t = trader.Trader(feed)
+    t.tick(at("10:00"))
+    place = fake.place
+    def busy(o: Order) -> State:
+        raise RateLimited("too many")
+    monkeypatch.setattr(fake, "place", busy)
+    feed.price = 94
+    t.tick(at("10:30"))
+    assert (copy_of(p).status, orders(copy_of(p), "exit")[-1].status) == ("OPEN", "cancelled")
+    monkeypatch.setattr(fake, "place", place)
+    t.tick(at("10:30:03"))
+    assert copy_of(p).status == "CLOSED"
+
+
+def test_a_new_stop_is_only_for_what_is_left(fake: Fake) -> None:
+    p, feed = plan(trail=True), Feed()
+    t = trader.Trader(feed)
+    t.tick(at("10:00"))
+    key = f"TB{copy_of(p).id}S1"
+    fake.book[key] = State("open", 40, 95.0)
+    t.tick(at("10:30"))
+    assert copy_of(p).held == 60 and len(orders(copy_of(p), "stop")) == 1  # its other 60 still wait there: left alone
+    cancel = fake.cancel
+    def more(o: Order, broker_id: str) -> State:
+        if o.key == key:
+            fake.book[key] = State("open", 70, 95.0)
+        return cancel(o, broker_id)
+    fake.cancel = more  # type: ignore[method-assign]
+    feed.price = 111  # the stop goes up to the entry
+    t.tick(at("10:31"))
+    t.tick(at("10:31:03"))
+    assert copy_of(p).held == 30 and fake.sent[-1].qty == 30 and fake.sent[-1].stop == copy_of(p).stop_now
+
+
+def test_the_stop_is_kept_at_fyers_even_when_a_price_is_missing(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    p, feed = plan(), Feed()
+    trader.Trader(feed).tick(at("10:00"))
+    fake.book = {k: State("cancelled") if s.status == "open" else s for k, s in fake.book.items()}
+    monkeypatch.setattr(trader.Trader, "_refresh", lambda self, p, r, now: self._keep(r, fake.book[r.key]) if r.key in fake.book else r)
+    monkeypatch.setattr(feed, "quotes", lambda names, now: {"NSE:OTHER-EQ": (Quote(1, 1), 1.0)})
+    trader.Trader(feed).tick(at("09:15", DAY + timedelta(days=1)))
+    assert fake.sent[-1].stop == 95 and len(orders(copy_of(p), "stop")) == 2
+
+
+def test_one_plan_that_breaks_does_not_keep_the_others_from_being_sold(fake: Fake, monkeypatch: pytest.MonkeyPatch, quiet: list[str]) -> None:
+    p, q, feed = plan(), plan(symbol="B", ticker="NSE:B-EQ"), Feed()
+    t = trader.Trader(feed)
+    t.tick(at("10:00"))
+    look = fake.look
+    def broken(o: Order, broker_id: str) -> State | None:
+        if o.symbol == "NSE:SBIN-EQ":
+            raise KeyError("modified")
+        return look(o, broker_id)
+    monkeypatch.setattr(fake, "look", broken)
+    feed.price = 94
+    t.tick(at("10:30"))
+    t.tick(at("10:30:03"))
+    assert (copy_of(p).status, copy_of(q).status) == ("OPEN", "CLOSED") and any("SBIN: KeyError" in x for x in quiet)
+
+
+def test_an_unreadable_order_of_another_stock_hides_nothing_and_one_of_this_is_an_error(fake: Fake, quiet: list[str]) -> None:
+    good = {"id": "1", "orderDateTime": "04-Jan-2027 10:00:00", "symbol": "NSE:SBIN-EQ", "side": -1, "qty": 10, "filledQty": 10, "status": 2, "type": 2, "productType": "CNC", "tradedPrice": 800}
+    with fyers_client(lambda r: httpx.Response(200, json={"s": "ok", "orderBook": [good | {"symbol": "MCX:GOLD-X", "status": 99}, good]})) as api:
+        bad, fine = api.orders()
+    assert "status" in bad["error"] and fine["filled"] == 10
+    p, t = plan(), trader.Trader(Feed())
+    t.tick(at("10:00"))
+    fake.by_hand = [bad, fake.sell_by_hand(30, 104, at("10:05"))]
+    t.tick(at("10:05:03"))
+    assert copy_of(p).held == 70
+    for symbol, matters in (("NSE:SBINX-EQ", False), ("NSE:SBI-EQ", False), ("NSE:NIFTY27JANFUT", False), ("BSE:SBIN-A", True), ("", True)):
+        fake.by_hand, t._told = [{"symbol": symbol, "error": "odd"}], {}
+        quiet.clear()
+        t.tick(at("10:05:06"))
+        assert any("cannot be read" in x for x in quiet) == matters, symbol
+
+
+def test_an_unknown_end_of_an_old_order_is_a_broker_error() -> None:
+    row = {"id_fyers": "7", "trade_date_time": "04-Jan-2027 10:00:00", "symbol": "NSE:SBIN-EQ", "transaction_type": "SELL", "qty": 1, "tradedqty": 0, "status": "Modified", "product_type": "CNC"}
+    with fyers_client(lambda r: httpx.Response(200, json={"s": "ok", "data": [row]})) as api, pytest.raises(BrokerError, match="order status"):
+        api.past(Order("TB1S1", "NSE:SBIN-EQ", "sell", 1, 0, False, 95), "7", DAY)
+
+
+@pytest.mark.parametrize("status", ["TRIGGERED", "ORDER_PLACED"])
+def test_stop_everything_also_sells_what_was_being_bought(status: str) -> None:
+    p = plan(status, mode="paper", triggered_at=at("10:00").timestamp())
+    if status == "ORDER_PLACED":
+        with session() as s:
+            s.add(PlanOrder(key=f"TB{p.id}E", plan_id=p.id, leg="entry", mode="paper", side="buy", qty=100, limit=101, at=at("10:00").timestamp(), status="filled", filled=100, price=100))
+            s.commit()
+    risk.stop(close_all=True)
+    t = trader.Trader(Feed())
+    t.tick(at("10:00:03"))
+    t.tick(at("10:00:06"))
+    assert now_is(p).status == ("CLOSED" if status == "ORDER_PLACED" else "SKIPPED") and now_is(p).held == 0
+
+
+# -- today's profit, and shares that split ---------------------------------------------------------------------------
+
+
+def close(day: date, price: float, symbol: str = "SBIN") -> None:
+    with session() as s:
+        s.add(EquityDay(symbol=symbol, day=day, series="EQ", prev_close=price, open=price, high=price, low=price, close=price, volume=1, turnover_cr=1))
+        s.commit()
+
+
+def held_since_last_week(**kw: Any) -> TradePlan:
+    return plan("OPEN", mode="paper", bought=100, held=100, entry_price=100, opened_at=at("10:00", DAY - timedelta(days=4)).timestamp(), last_at=at("10:00").timestamp(), **kw)
+
+
+def test_the_days_loss_is_todays_and_not_the_whole_trades() -> None:
+    close(DAY - timedelta(days=3), 180)
+    held = held_since_last_week(last=140, stop_now=95)
+    assert risk.state("paper")["pnl"] == pytest.approx(-4000, abs=10) and risk.limit_hit(risk.state("paper"))  # though it made 4,000 since it was bought
+    kv_set("risk:limit:paper", None)
+    plans.put(held.id, last=180)
+    assert risk.state("paper")["pnl"] == pytest.approx(0, abs=1)
+    plans.put(held.id, last=170, last_at=at("15:00", DAY - timedelta(days=3)).timestamp())  # not looked at today yet
+    assert risk.state("paper")["pnl"] == 0
+
+
+def test_the_days_loss_counts_what_was_sold_today_and_not_before() -> None:
+    close(DAY - timedelta(days=3), 90)
+    p = held_since_last_week(last=80, stop_now=70)
+    plans.put(p.id, held=40)
+    with session() as s:
+        for n, (when, qty, price) in enumerate(((at("10:00", DAY - timedelta(days=3)), 30, 50.0), (at("10:00"), 30, 85.0))):
+            s.add(PlanOrder(key=f"TB{p.id}X{n}", plan_id=p.id, leg="exit", mode="paper", side="sell", qty=qty, limit=0, at=when.timestamp(), status="filled", filled=qty, price=price))
+        s.commit()
+    assert risk.state("paper")["pnl"] == pytest.approx(30 * (85 - 90) + 40 * (80 - 90), abs=5)
+    plans.put(p.id, status="CLOSED", held=0, pnl=-2000.0, closed_at=at("10:30").timestamp())
+    before = 30 * 50 + 70 * 90 - 100 * 100
+    assert risk.state("paper")["pnl"] == pytest.approx(-2000 - before, abs=100)  # its charges apart
+
+
+def test_a_bonus_is_not_a_stop_and_a_restart_does_not_apply_it_twice(fake: Fake, quiet: list[str]) -> None:
+    p, feed, tomorrow = plan(), Feed(), DAY + timedelta(days=1)
+    trader.Trader(feed).tick(at("10:00"))
+    with session() as s:
+        s.add(CorporateAction(symbol="SBIN", ex_date=tomorrow, subject="Bonus 1:1"))
+        s.commit()
+    fake.book = {k: State("cancelled", broker_id=k) if x.status == "open" else x for k, x in fake.book.items()}
+    with session() as s:
+        for r in s.exec(select(PlanOrder)).all():
+            r.broker_id = r.key
+            s.add(r)
+        s.commit()
+    feed.price = feed.opened = 50
+    for second in (0, 3):
+        trader.Trader(feed).tick(at(f"09:16:0{second}", tomorrow))
+    mine, real = now_is(p), copy_of(p)
+    assert (mine.status, mine.held, mine.stop_now, mine.target) == ("OPEN", 200, 47.5, 55) and mine.entry_price == pytest.approx(50.025)
+    assert (real.status, real.held, real.stop_now) == ("OPEN", 100, 47.5) and real.entry_price == pytest.approx(50.1)  # the new ones come later
+    assert (fake.sent[-1].qty, fake.sent[-1].stop) == (100, 47.5) and any("Bonus 1:1" in x for x in quiet)
+    feed.price = 47
+    trader.Trader(feed).tick(at("10:00", tomorrow))
+    assert now_is(p).status == "CLOSED" and -700 < now_is(p).pnl < -600
+
+
+def test_a_split_and_a_bonus_on_one_day(fake: Fake) -> None:
+    tomorrow = DAY + timedelta(days=1)
+    with session() as s:
+        s.add(CorporateAction(symbol="SBIN", ex_date=tomorrow, subject="Bonus 3:1"))
+        s.add(CorporateAction(symbol="SBIN", ex_date=tomorrow, subject="Face Value Split (Sub-Division) - From Rs 10/- Per Share To Rs 2/- Per Share"))
+        s.commit()
+    held = {m: plan("OPEN", mode=m, bought=100, held=60, entry_price=100, stop_now=95, opened_at=at("10:00").timestamp()) for m in ("paper", "live")}
+    t = trader.Trader(Feed())
+    for p in held.values():
+        assert not t._restated(now_is(p), None, at("09:15", tomorrow))  # no price yet
+        assert t._restated(now_is(p), Quote(5, 5), at("09:16", tomorrow))
+    mine, real = now_is(held["paper"]), now_is(held["live"])
+    assert (mine.held, mine.bought, real.held, real.bought, real.stop_now) == (1200, 1240, 300, 340, 4.75)
+    assert mine.bought * mine.entry_price == pytest.approx(10_000)  # what was paid stays what was paid
+    assert real.bought * real.entry_price == pytest.approx(40 * 100 + 300 * 5)
+
+
+def test_a_demerger_is_told_and_nothing_is_changed(quiet: list[str]) -> None:
+    p, feed, tomorrow = plan(), Feed(), DAY + timedelta(days=1)
+    trader.Trader(feed).tick(at("10:00"))
+    with session() as s:
+        s.add(CorporateAction(symbol="SBIN", ex_date=tomorrow, subject="Demerger"))
+        s.commit()
+    trader.Trader(feed).tick(at("09:16", tomorrow))
+    trader.Trader(feed).tick(at("09:17", tomorrow))
+    assert (now_is(p).held, now_is(p).stop) == (100, 95) and sum("Demerger" in x for x in quiet) == 1
+
+
+def test_a_halted_stock_is_not_bought_while_others_trade(monkeypatch: pytest.MonkeyPatch) -> None:
+    p, feed = plan(trigger="price", level=100), Feed()
+    plan(symbol="B", ticker="NSE:B-EQ", at="14:00", sector="IT")
+    price = {"NSE:SBIN-EQ": 99.5}
+    monkeypatch.setattr(feed, "quotes", lambda names, now: {n: (Quote(price.get(n, 100), 100), 1.0 if n in price else now.timestamp()) for n in names})
+    t = trader.Trader(feed)
+    t.tick(at("10:00"))
+    t.tick(at("10:03"))
+    assert t._old("NSE:SBIN-EQ", at("10:03")) and now_is(p).last_at == at("10:00").timestamp()
+    plans.put(p.id, level=99.2)
+    t.tick(at("10:03:03"))
+    assert now_is(p).status == "ARMED"
+    price["NSE:SBIN-EQ"] = 99.6
+    t.tick(at("10:03:06"))
+    assert now_is(p).status == "OPEN"
+
+
+def test_holding_days_need_no_downloaded_files() -> None:
+    assert calendar.sessions(date(2027, 1, 22), date(2027, 1, 27)) == 3  # a weekend and Republic Day between
 
 
 def fyers_client(answer: Callable[[httpx.Request], httpx.Response]) -> FyersOrders:
@@ -630,6 +881,24 @@ def test_the_pages_routes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # -- the morning -----------------------------------------------------------------------------------------------------------
+
+
+def test_the_guard_tells_when_no_one_watches(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app import morning
+
+    sent: list[str] = []
+    monkeypatch.setattr(morning.notifier, "send", lambda s, subject, text: sent.append(text))
+    assert morning.guard(at("09:00")) == ""  # nothing open, nothing planned
+    held = plan("OPEN", mode="live", held=100)
+    assert morning.guard(at("08:30")) == "" and morning.guard(at("15:20")) == ""
+    first = morning.guard(at("08:50"))
+    assert "trader is not running" in first and "log in to FYERS" in first and "1 real position has no stop" in first
+    assert morning.guard(at("08:55")) == "" and morning.guard(at("09:05")) and len(sent) == 2
+    monkeypatch.setattr(plans, "trader", lambda: {"up": True})
+    assert morning.guard(at("10:00")) == ""  # the trader tells of the login itself
+    monkeypatch.setattr(morning.calendar, "hours", lambda day: None)
+    plans.put(held.id, held=1)
+    assert morning.guard(at("10:30")) == ""
 
 
 def test_the_morning_check_names_problems_and_news(monkeypatch: pytest.MonkeyPatch) -> None:

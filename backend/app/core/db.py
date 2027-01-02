@@ -10,8 +10,10 @@ import fcntl
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
@@ -21,16 +23,52 @@ from sqlalchemy import event, inspect
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.config import get_config
 from app.core import models  # noqa: F401 - registers the tables
 
 _engine: Engine | None = None
+COPIES = 3  # daily ones kept beside the database
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
+
+
+def _private(path: str) -> None:
+    """It holds the broker's login and the passwords: for its owner's eyes. SQLite gives its side files the same mode."""
+    Path(path).touch(mode=0o600)
+    Path(path).chmod(0o600)
+
+
+def _copy(path: str, to: str) -> None:
+    """Consistent even with a write-ahead log beside the file, and while others write."""
+    _private(to)
+    source, copy = sqlite3.connect(path), sqlite3.connect(to)
+    try:
+        source.backup(copy)
+    finally:
+        source.close()
+        copy.close()
+
+
+def backup() -> str:
+    """Today's copy in `backups/`, the oldest ones beyond `COPIES` removed.
+    shortcut: it is on the same disk, until the owner has it sent elsewhere (docs/DEPLOY.md)."""
+    path = Path(get_config().db_path)
+    folder = path.parent / "backups"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    done, part = folder / f"{path.stem}-{datetime.now(ZoneInfo('Asia/Kolkata')):%Y-%m-%d}.db", folder / "unfinished"
+    part.unlink(missing_ok=True)
+    _copy(str(path), str(part))
+    part.replace(done)
+    for old in sorted(folder.glob(f"{path.stem}-*.db"))[:-COPIES]:
+        old.unlink()
+    return done.name
 
 
 def init_db(path: str) -> Engine:
     global _engine
     if path != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        for file in [path, *map(str, Path(path).parent.glob(f"{Path(path).name}.before-*.db"))]:
+            _private(file)
     url = "sqlite://" if path == ":memory:" else f"sqlite:///{path}"
     kwargs: dict[str, Any] = {"connect_args": {"check_same_thread": False}}
     if path == ":memory:":
@@ -69,12 +107,7 @@ def _migrate(engine: Engine, path: str) -> None:
     if now == newest:
         return
     if in_use:
-        source, copy = sqlite3.connect(path), sqlite3.connect(f"{path}.before-{newest}.db")
-        try:
-            source.backup(copy)  # consistent even with a write-ahead log beside the file
-        finally:
-            source.close()
-            copy.close()
+        _copy(path, f"{path}.before-{newest}.db")
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "head")

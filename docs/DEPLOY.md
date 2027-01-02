@@ -165,7 +165,7 @@ run well. To go back, stop everything, put the copy in place of `tradebuddy.db` 
 a target or time exit in between is late. A real position's stop stays with FYERS.
 
 **Real orders** need, in this order: weeks on paper; a FYERS "trading app" in place of the non-trading one, with this server's
-address registered as its static IP; a PIN of your own; `LIVE_TRADING=true` in `.env` and `docker compose up -d`.
+address registered as its static IP; DDPI active in the FYERS account; email set up, with a test that arrived; a PIN of your own; `LIVE_TRADING=true` in `.env` and `docker compose up -d`.
 
 ## Day to day
 
@@ -182,7 +182,14 @@ address registered as its static IP; a PIN of your own; `LIVE_TRADING=true` in `
 | Certificates | `sudo certbot certificates` (renewal is automatic) |
 | Change the PIN | on the Settings page (stored hashed in the database; the `.env` one is only the first) |
 
-**Back up the database** (a consistent copy while the engine runs):
+**Backups.** Every night at 03:30 the database is copied to `backups/` in the data volume, and the newest three are kept. They are on the same
+disk as the database, so bring one to another machine regularly. They hold the FYERS login and the passwords: keep them private.
+
+```bash
+docker compose cp backend:/data/backups ~/backups/
+```
+
+**A copy right now** (consistent while the engine runs):
 
 ```bash
 cd ~/Projects/Celery-Strategies-Analysis && mkdir -p ~/backups

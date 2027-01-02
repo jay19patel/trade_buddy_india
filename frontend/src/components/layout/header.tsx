@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 
 import { ALL_NAV, isActive } from "@/components/layout/nav";
 import { ModeBadge } from "@/components/trade/shared";
+import { HeaderTrading } from "@/components/trade/stop";
 import { NotificationsBell } from "@/components/layout/notifications-bell";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -54,12 +55,13 @@ export function Header() {
           <div className="truncate text-[17px] font-semibold tracking-[-0.02em]">{title}</div>
           <span
             className={cn("size-2 shrink-0 rounded-full lg:hidden", connected ? "bg-profit" : "bg-slate-300")}
-            title={connected ? "Live" : "Connecting…"}
+            title={connected ? "Connected" : "Connecting…"}
           />
         </div>
 
         <div className="flex-1" />
 
+        <HeaderTrading />
         <ModeBadge />
         <NotificationsBell />
 

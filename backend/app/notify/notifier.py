@@ -9,6 +9,7 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
+from app.core.db import kv_get, kv_set
 from app.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,15 @@ def enabled(s: Settings) -> list[str]:
     return ["email"] if s.notify_email and s.email_smtp_host and s.email_recipients else []
 
 
+def _to(s: Settings) -> list[str]:
+    return [s.email_smtp_host, *s.email_recipients]
+
+
+def tested(s: Settings) -> bool:
+    """Whether it is on, and a message went out to these very addresses."""
+    return bool(enabled(s)) and kv_get("notify:worked") == _to(s)
+
+
 def send(s: Settings, subject: str, text: str) -> dict[str, str]:
     """By every channel that is on and complete. Returns channel -> "ok" or the error."""
     results = {}
@@ -32,6 +42,8 @@ def send(s: Settings, subject: str, text: str) -> dict[str, str]:
         try:
             _email(s, f"TradeBuddy · {subject}", text)
             results[channel] = "ok"
+            if not tested(s):
+                kv_set("notify:worked", _to(s))
         except NotifyError as exc:
             log.warning("notify_failed channel=%s error=%s", channel, exc)
             results[channel] = str(exc)

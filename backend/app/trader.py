@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import fcntl
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -34,11 +35,12 @@ from app.config import get_config
 from app.core import logstore
 from app.core.db import init_db, kv_get, kv_set, session
 from app.core.events import publish
-from app.core.models import EquityDay, PlanOrder, TradePlan
+from app.core.models import KV, PlanEvent, PlanOrder, TradePlan
 from app.errors import BrokerError, BrokerTimeout
 from app.market import calendar
 from app.market.calendar import IST
 from app.notify import notifier
+from app.research import prices
 from app.triggers import Candle, Quote
 
 log = logging.getLogger(__name__)
@@ -51,6 +53,8 @@ CONFIRM_WAIT = 300
 BUFFER_PCT = 0.2  # a buy's limit above the price seen, never above the plan's maximum
 EXIT_BUFFER_PCT = 1.0
 TRIES = 3
+TRY_AGAIN = 60  # seconds between sell orders once `TRIES` in a row were rejected
+AT_PRICE = 1.0003  # a limit that, rounded down to NSE's step, is not below the price seen
 TELL_AGAIN = 900  # seconds before the same trouble is told once more
 
 
@@ -62,7 +66,7 @@ class Feed:
 
     def quotes(self, symbols: list[str], today: datetime) -> dict[str, tuple[Quote, float]]:
         """Each symbol's quote and its volume; one that has not traded today is left out."""
-        with account.client(pause=0) as api:
+        with account.client(pause=0, urgent=True) as api:
             found = api.quotes(symbols)
         out = {}
         for name, v in found.items():
@@ -98,7 +102,7 @@ def broker(mode: str, price: Callable[[str], float]) -> Broker:
         raise ValueError(f"no broker for the mode {mode!r}")
     from app.brokers.fyers_orders import FyersOrders
 
-    return account.client(FyersOrders)
+    return account.client(FyersOrders, urgent=True)
 
 
 def tell(subject: str, text: str, level: str = "info") -> None:
@@ -111,7 +115,8 @@ class Trader:
     def __init__(self, feed: Any = None) -> None:
         self.feed = feed or Feed()
         self._quotes: dict[str, Quote] = {}
-        self._seen: tuple[Any, float] = (None, 0.0)
+        self._moved: dict[str, tuple[Any, float]] = {}  # each symbol's price and volume, and since when they stand
+        self._whole: set[tuple[int | None, Any]] = set()  # plans looked at for a split, and the day
         self._trouble = ""
         self._told: dict[str, float] = {}
         self._book: list[dict[str, Any]] | None = None  # FYERS' orders of today, read at most once a look
@@ -142,6 +147,9 @@ class Trader:
                 except BrokerError as exc:
                     account.heard(exc)
                     self._say_trouble(f"{p.symbol}: {exc}", p.symbol)
+                except Exception as exc:  # whatever is wrong with one must not keep the others from being sold
+                    log.exception("plan_failed plan=%s", p.id)
+                    self._say_trouble(f"{p.symbol}: {type(exc).__name__}, see the System page", p.symbol)
         elif not active:
             self._say_trouble("")
         if hours is not None and now.time() >= hours.fno_closes:
@@ -179,29 +187,32 @@ class Trader:
         if not got:
             self._say_trouble("no live prices: FYERS sent none for today")
             return
-        mark = sorted((k, q.price, volume) for k, (q, volume) in got.items())
-        if mark != self._seen[0]:
-            self._seen = mark, now.timestamp()
-        elif now.timestamp() - self._seen[1] >= STALE:
+        for k, (q, volume) in got.items():
+            if k not in self._moved or self._moved[k][0] != (q.price, volume):
+                self._moved[k] = (q.price, volume), now.timestamp()
+        if all(self._old(k, now) for k in got):
             self._say_trouble(f"prices have not moved for {STALE} seconds: they are old")
             return
         self._say_trouble("")
         self._quotes = {k: q for k, (q, _) in got.items()}
         for p in active:
             if q := self._quotes.get(p.ticker):
-                p.last, p.last_at = q.price, now.timestamp()
+                p.last, p.last_at = q.price, self._moved[p.ticker][1]
                 plans.put(p.id, last=p.last, last_at=p.last_at)  # type: ignore[arg-type]
         for mode in {p.mode for p in active if p.status == "OPEN"}:
             state = risk.state(mode)
             if risk.limit_hit(state) and kv_once(f"told:limit:{mode}", now):
                 tell("Daily loss limit reached", f"{mode}: ₹{state['pnl']:,.0f}. No more trades today; what is open keeps its stop.", "error")
 
+    def _old(self, ticker: str, now: datetime) -> bool:
+        return now.timestamp() - self._moved[ticker][1] >= STALE
+
     def _one(self, p: TradePlan, now: datetime) -> None:
         if p.status == "ORDER_PLACED":
             self._entry(p, now)
         elif p.status == "OPEN":
             self._position(p, now)
-        elif q := self._quotes.get(p.ticker):
+        elif (q := self._quotes.get(p.ticker)) and not self._old(p.ticker, now):  # one that is halted is not bought
             if p.status == "ARMED":
                 self._armed(p, now, q)
             else:
@@ -231,10 +242,10 @@ class Trader:
         if mode == "paper" or p.approved_by == "agent":  # no person said yes to this one
             return
         real = plans.copy(p, mode, now.timestamp())
-        if mode == "semi":
-            tell(f"{p.symbol}: confirm the trade", f"Bought on paper. Buy {real.qty} in FYERS up to ₹{p.high:,.2f}, stop ₹{p.stop:,.2f}? Confirm on the Live Monitor within 5 minutes.", "warning")
-        elif q := self._quotes.get(p.ticker):
+        if q := self._quotes.get(p.ticker):
             self._triggered(real, now, q)
+        if mode == "semi" and plans.get(real.id).status == "TRIGGERED":  # type: ignore[arg-type]
+            tell(f"{p.symbol}: confirm the trade", f"Bought on paper. Buy {real.qty} in FYERS up to ₹{p.high:,.2f}, stop ₹{p.stop:,.2f}? Confirm on the Live Monitor within 5 minutes.", "warning")
 
     def _triggered(self, p: TradePlan, now: datetime, q: Quote) -> None:
         """Also where a restart between the trigger and the order goes on: no order was written down yet."""
@@ -304,7 +315,9 @@ class Trader:
             self._done(p, legs, now)
             return
         if p.exit_by and p.mode != "paper" and now.date() > p.day:
-            self._give_up(p, "an intraday position from an earlier day: FYERS will have closed it. Enter nothing, look at it there")
+            why = "an intraday position from an earlier day: FYERS will have closed it. Enter nothing, look at it there"
+            plans.move(p.id, "FAILED", why)  # type: ignore[arg-type]
+            tell(f"{p.symbol}: ACT NOW in FYERS", f"{why}. {p.held} shares may still be held, and this app no longer watches them.", "error")
             return
         exits = [r for r in legs if r.leg == "exit"]
         waiting = next((r for r in exits if r.status in ("open", "sending")), None)
@@ -316,7 +329,11 @@ class Trader:
                 self._cancel(p, waiting)  # the next look sells what is left at a lower limit
             return
         q = self._quotes.get(p.ticker)
+        if not self._restated(p, q, now):
+            return
         if q is None:
+            if p.mode != "paper":  # the price is not known here, but FYERS can hold the stop
+                self._stop(p, now)
             return
         if p.trail and q.price >= p.target and p.entry_price and (p.stop_now or 0) < p.entry_price:
             p.stop_now = p.entry_price
@@ -326,15 +343,18 @@ class Trader:
         if why:
             if p.close_asked and p.paper_id and (paper := plans.get(p.paper_id)).status == "CLOSED":
                 why = f"with its paper trade ({paper.reason.partition(':')[0]})"
-            if sum(r.status == "rejected" for r in exits) >= TRIES:
-                self._give_up(p, f"the sell order was rejected {TRIES} times: {exits[-1].message}")
-                return
+            if len(exits) >= TRIES and all(r.status == "rejected" for r in exits[-TRIES:]) and now.timestamp() - exits[-1].at < TRY_AGAIN:
+                if q.price > (p.stop_now or p.stop):
+                    self._stop(p, now)  # protected while it waits; a stop above the price would be refused as well
+                raise BrokerError(f"the sell order is rejected: {exits[-1].message}. {p.held} shares are still held, and it is tried again every minute")
             stop = next((r for r in legs if r.leg == "stop" and r.status in ("open", "sending")), None)
             if stop and self._cancel(p, stop).status not in ("cancelled", "rejected"):
                 return  # it filled first: the next look finds that
             if stop and self._row(stop.key).filled:  # type: ignore[union-attr]
                 return  # a part was sold: count again
-            self._send(p, "exit", Order(f"TB{p.id}X{len(exits) + 1}", p.ticker, "sell", p.held, q.price * (1 - EXIT_BUFFER_PCT / 100), p.exit_by is not None), now, why)
+            # Near the lower circuit 1% below is outside the day's range and is rejected; the price itself never is.
+            limit = q.price * (AT_PRICE if exits and exits[-1].status == "rejected" else 1 - EXIT_BUFFER_PCT / 100)
+            self._send(p, "exit", Order(f"TB{p.id}X{len(exits) + 1}", p.ticker, "sell", p.held, limit, p.exit_by is not None), now, why)
             fresh = self._row(f"TB{p.id}X{len(exits) + 1}")
             if fresh and fresh.status == "filled":
                 self._position(p, now)
@@ -355,6 +375,10 @@ class Trader:
             ours = {x for r in s.exec(select(PlanOrder).where(PlanOrder.mode != "paper", PlanOrder.leg != "outside")).all() for x in (r.key, r.broker_id) if x}
         have = {r.broker_id: r for r in legs if r.leg == "outside"}
         for o in found:
+            if "error" in o:
+                if o["symbol"].partition(":")[2].rsplit("-", 1)[0] in ("", p.symbol):
+                    raise BrokerError(f"an order of it in FYERS cannot be read: {o['error']}")
+                continue
             c, known = fyers.contract(o["symbol"]), o["exchange_id"] or o["id"]  # the history may number an order anew, the exchange does not
             if (o["side"] == "sell" and o["filled"] and o["at"] >= (p.opened_at or 0) and not {o["id"], o["tag"]} & ours
                     and c.kind == "share" and c.name == p.symbol and ("INTRA" in o["product"].upper()) == (p.exit_by is not None)):
@@ -371,16 +395,54 @@ class Trader:
         self._read_past.add((p.id, today))
         return [r for r in self._rows(p) if r.leg != "entry"]
 
+    def _restated(self, p: TradePlan, q: Quote | None, now: datetime) -> bool:
+        """After a split or a bonus the same money is in more shares at a lower price: the plan is put in today's
+        shares before the price is compared with its stop. False while that waits for a price."""
+        first, today, key = datetime.fromtimestamp(p.opened_at or now.timestamp(), IST).date(), now.date(), f"restated:{p.id}"
+        if first >= today or (p.id, today) in self._whole:
+            return True
+        found = prices.actions_since(p.symbol, date.fromisoformat(kv_get(key) or first.isoformat()), today)
+        if found and q is None:
+            return False
+        if found:
+            factor, changes = math.prod(map(prices.stated_factor, found)), {}
+            if factor != 1:
+                # Bonus shares reach the account days later: the real trade goes on with those that can be sold.
+                later = [x for x in found if p.mode != "paper" and "bonus" in x.lower()]
+                count = factor / math.prod(map(prices.stated_factor, later))
+                sold, held = p.bought - p.held, max(1, int(p.held / count + 1e-6))
+                changes = {k: round(v * factor, 2) for k in ("low", "high", "level", "stop", "target", "target2", "stop_now") if (v := getattr(p, k)) is not None}
+                changes |= {"held": held, "bought": sold + held, "qty": max(1, int(p.qty / count + 1e-6)),
+                            "entry_price": (p.entry_price or 0) * (sold + held * factor) / (sold + held)}
+                text = f"now {held} shares, stop ₹{changes.get('stop_now', changes['stop']):,.2f}, target ₹{changes['target']:,.2f}"
+                if later:
+                    text += ". The bonus shares are not part of this trade: deal with them yourself, after it has ended"
+            else:
+                text = "the price may fall by itself today and the app cannot tell by how much: check the stop now"
+            with session() as s:  # in one step: a restart must not do it twice
+                plan = s.get(TradePlan, p.id)
+                for k, v in changes.items():
+                    setattr(plan, k, v)
+                    setattr(p, k, v)
+                s.add(plan)
+                s.add(PlanEvent(plan_id=p.id, at=time.time(), status="SPLIT", reason=f"{'; '.join(found)}: {text}"[:500]))
+                s.merge(KV(key=key, value=today.isoformat()))
+                s.commit()
+            tell(f"{p.symbol}: {'; '.join(found)}", text, "warning")
+        self._whole.add((p.id, today))
+        return True
+
     def _stop(self, p: TradePlan, now: datetime) -> None:
         """Keep one stop order with the broker for all that is held, at today's stop. It lasts a day."""
         stops = [r for r in self._rows(p) if r.leg == "stop"]
         last = stops[-1] if stops else None
         today = [r for r in stops if datetime.fromtimestamp(r.at, IST).date() == now.date()]
         if last and last in today and last.status in ("open", "sending"):
-            if last.trigger == round(p.stop_now or 0, 2) and last.qty == p.held:
+            if last.trigger == round(p.stop_now or 0, 2) and last.qty - last.filled == p.held:
                 return
-            if self._cancel(p, last).status != "cancelled":
-                return
+            gone = self._cancel(p, last)
+            if gone.status != "cancelled" or gone.filled != last.filled:
+                return  # more of it was sold meanwhile: the next look counts again
         if sum(r.status == "rejected" for r in today) >= TRIES:
             return  # told already; the price is still watched here, and sold at the stop
         key = f"TB{p.id}S{len(stops) + 1}"
@@ -401,17 +463,10 @@ class Trader:
             if p.mode == "paper":
                 plans.end_copy(p.id)  # type: ignore[arg-type]
 
-    def _give_up(self, p: TradePlan, why: str) -> None:
-        plans.move(p.id, "FAILED", why)  # type: ignore[arg-type]
-        tell(f"{p.symbol}: ACT NOW in FYERS", f"{why}. {p.held} shares may still be held, and this app no longer watches them.", "error")
-
     @staticmethod
     def _sessions(p: TradePlan, now: datetime) -> int:
         """Sessions held, the day it was bought and today included."""
-        first = datetime.fromtimestamp(p.opened_at or now.timestamp(), IST).date()
-        with session() as s:
-            stored = s.exec(select(func.count(func.distinct(EquityDay.day))).where(EquityDay.day >= first, EquityDay.day < now.date())).one()
-        return stored + 1
+        return calendar.sessions(datetime.fromtimestamp(p.opened_at or now.timestamp(), IST).date(), now.date())
 
     # -- orders --------------------------------------------------------------------------------------------
 
@@ -464,7 +519,9 @@ class Trader:
             return  # nobody knows: it stays "sending", and is looked up
         except BrokerError as exc:
             account.heard(exc)
-            state = State("rejected", message=str(exc))
+            # Too many requests, or the login is gone: the order never got as far as being judged. A sale is simply sent again.
+            turned_away = isinstance(exc, (fyers.RateLimited, fyers.NotConnected)) and leg != "entry"
+            state = State("cancelled" if turned_away else "rejected", message=str(exc))
         if state:
             self._keep(row, state)
         risk.note(f"{p.symbol}: {leg} order {o.key}, {o.side} {o.qty}, {state.status if state else 'unknown'}", "ORDER")

@@ -8,6 +8,7 @@ second; one request at a time with a pause stays far below.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterable
 from datetime import date
 from typing import Any
 
@@ -31,7 +32,22 @@ def on_tick(price: float) -> float:
 
 
 def _state(o: dict[str, Any]) -> State:
+    if o["status"] not in SAYS:
+        raise BrokerError(f"FYERS changed its format: {o['status']!r} is not an order status")
     return State(SAYS[o["status"]], int(o["filled"]), o["price"], o["id"], o["message"])
+
+
+def _readable(rows: Iterable[dict[str, Any]], read: Callable[[dict[str, Any]], dict[str, Any]]) -> list[dict[str, Any]]:
+    """One odd row, of a stock that is not even held, must not hide all the others: it is handed on with its `error`."""
+    out = []
+    for r in rows:
+        try:
+            o = read(r)
+            fyers.contract(o["symbol"])
+        except BrokerError as exc:
+            o = {"symbol": str(r.get("symbol") or ""), "error": str(exc)}
+        out.append(o)
+    return out
 
 
 class FyersOrders(fyers.Fyers):
@@ -45,7 +61,7 @@ class FyersOrders(fyers.Fyers):
         }
         try:
             sent = self._send("POST", "/orders/sync", json=body, headers=self._auth)
-        except BrokerTimeout:
+        except (BrokerTimeout, fyers.RateLimited, fyers.NotConnected):
             raise
         except BrokerError as exc:
             return State("rejected", message=str(exc))
@@ -60,8 +76,8 @@ class FyersOrders(fyers.Fyers):
     def orders(self, since: date | None = None, until: date | None = None) -> list[dict[str, Any]]:
         """Every order of the account: today's, or those of earlier days."""
         if since and until:
-            return [fyers.past_order(r) for r in self.report("/order-history", since, until)]
-        return [fyers.order(r) for r in fyers.need(self.read("/orders"), "orderBook") or []]
+            return _readable(self.report("/order-history", since, until), fyers.past_order)
+        return _readable(fyers.need(self.read("/orders"), "orderBook") or [], fyers.order)
 
     def past(self, order: Order, broker_id: str, day: date) -> State | None:
         rows = [fyers.past_order(r) for r in self.report("/order-history", day, day)]

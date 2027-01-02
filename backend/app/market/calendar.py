@@ -47,6 +47,14 @@ def has_session(day: date) -> bool:
     return row.kind != "closed" if row else day.weekday() < 5
 
 
+def sessions(first: date, last: date) -> int:
+    """How many days from `first` to `last`, both included, had a session."""
+    with session() as s:
+        listed = {d.day: d.kind != "closed" for d in s.exec(select(CalendarDay).where(col(CalendarDay.day).between(first, last))).all()}
+    days = (first + timedelta(days=i) for i in range((last - first).days + 1))
+    return sum(listed.get(d, d.weekday() < 5) for d in days)
+
+
 def next_trading_day(after: date) -> date:
     day = after + timedelta(days=1)
     while not trading_day(day):

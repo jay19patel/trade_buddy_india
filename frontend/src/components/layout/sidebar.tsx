@@ -89,7 +89,7 @@ function SidebarBody() {
       </nav>
       <div className="flex items-center gap-2 px-5 py-3.5 text-[12px] text-muted-foreground">
         <span className={cn("size-2 rounded-full", connected ? "bg-profit" : "bg-slate-300")} />
-        {connected ? "Live" : "Connecting…"}
+        {connected ? "Connected" : "Connecting…"}
       </div>
     </div>
   );

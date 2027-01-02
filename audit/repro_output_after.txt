@@ -1,0 +1,36 @@
+
+== A. Exit 3 baar reject -> app position chhod deta hai, stop pehle hi cancel
+   real plan=OPEN held=100 broker stop=['cancelled'] exit orders=3
+   bought 100 at ₹100.20
+
+== B. 429 rate limit order par 'rejected' ban jata hai, pause nahi lagta
+   raise hua, 'rejected' nahi: RateLimited
+
+== C. Stop tukdon mein fill ho raha ho -> usko cancel karke naya stop bache shares se bada
+   kharide=100, stop ne 70 beche, bache 30; naya stop qty=100 (TB2S1)
+
+== D. 'Day loss' mein purane dino ka P&L
+   aaj price hila hi nahi (kal bhi 79): day pnl=0, limit=-2000, limit_hit=False
+   kal 180 tha, aaj 140 (aaj ka nuksan 4000): day pnl=-3996, limit_hit=True
+
+== E. 1:1 bonus ka ex-date, position open
+   status=OPEN reason='bought 100 at ₹100.05' pnl=0 held=200 stop=47.5 (asli nuksan lagbhag 0)
+
+== F. Stop + close all jab order ORDER_PLACED mein ho
+   status=CLOSED held=0 close_asked=True
+
+== G. Ek plan ka anjaan exception baaki positions ka exit rok deta hai
+   tick error=koi nahi; INFY real=CLOSED (stop 95, price 94), exit bheja=True
+
+== G2. G ka asli raasta: order history ka anjaan status KeyError deta hai, BrokerError nahi
+   BrokerError FYERS changed its format: 'modified' is not an order status
+
+== H. Agli subah FYERS login nahi -> swing position par naya stop nahi
+   agle din bheje gaye stop orders=1, held=100, alert='Trading has a problem: no live prices: log in to FYERS first. Check wh'
+
+== I. Charges haath se (formula yahan alag likha hai)
+   delivery 25 @ 800->840: haath=107.48 code=107.48 net P&L=892.52
+   intraday 40 @ 500->495: haath=21.13 code=21.13 net P&L=-221.13
+   delivery 198 @ 101->94.95: haath=105.20 code=105.20 net P&L=-1303.10
+
+2.8s

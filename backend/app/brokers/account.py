@@ -22,7 +22,7 @@ from sqlmodel import col, delete, func, or_, select
 
 from app import holdings, settings
 from app.brokers import demo, fyers
-from app.brokers.fyers import IST, Fyers, NotConnected, RateLimited, contract, day_of
+from app.brokers.fyers import IST, Fyers, NotConnected, Paused, RateLimited, contract, day_of
 from app.brokers.trips import Fill, Trip, match
 from app.core.db import kv_get, kv_set, session
 from app.core.models import BrokerCharge, BrokerOrder, BrokerTrade, EquityDay, FnoDay, Security
@@ -36,6 +36,7 @@ ENDS = clock(6, 30)
 OPENS, CLOSES = clock(9, 0), clock(15, 40)
 FRESH_OPEN, FRESH_CLOSED = 10, 300  # seconds before FYERS is asked again, with the market open and closed
 PAUSE_AFTER_LIMIT = 300
+URGENT_PAUSE = 60  # the trader's: FYERS counts by the minute, and a position must not go unwatched for five
 YEARS_BACK = 2  # financial years before this one, read once
 OVERLAP_DAYS = 7  # read again each time: a report can come late or be corrected
 SWING_DAYS, SHORT_TERM_DAYS = 30, 365
@@ -59,12 +60,16 @@ def _login() -> dict[str, Any] | None:
     return token if token and time.time() < _ends(token["at"]) else None
 
 
-def client[T: Fyers](kind: type[T] = Fyers, pause: float = fyers.PAUSE_SECONDS) -> T:  # type: ignore[assignment]
+def connected() -> bool:
+    return _login() is not None
+
+
+def client[T: Fyers](kind: type[T] = Fyers, pause: float = fyers.PAUSE_SECONDS, urgent: bool = False) -> T:  # type: ignore[assignment]
     login = _login()
     if login is None:
         raise NotConnected("log in to FYERS first: a login lasts until 6:30 in the morning")
-    if time.time() < (kv_get("broker:pause") or 0):
-        raise RateLimited("FYERS asked for fewer requests: waiting a few minutes")
+    if time.time() < (kv_get("broker:pause") or 0) - (PAUSE_AFTER_LIMIT - URGENT_PAUSE if urgent else 0):
+        raise Paused("FYERS asked for fewer requests: waiting a few minutes")
     return kind(login["app_id"], login["token"], pause=pause)
 
 
@@ -72,7 +77,7 @@ def heard(exc: BrokerError) -> None:
     """What a refusal means for the next request."""
     if isinstance(exc, NotConnected):
         kv_set("broker:token", None)
-    elif isinstance(exc, RateLimited):
+    elif isinstance(exc, RateLimited) and not isinstance(exc, Paused):  # a pause that lengthened itself would never end
         kv_set("broker:pause", max(kv_get("broker:pause") or 0, time.time() + PAUSE_AFTER_LIMIT))
 
 

@@ -3,7 +3,7 @@
 // Today's trades as they happen, the stop-everything switch, and the mode.
 
 import { useState } from "react";
-import { OctagonX, Play } from "lucide-react";
+import { Play } from "lucide-react";
 
 import { Money } from "@/components/shared/money";
 import { PageHeader, SectionLabel } from "@/components/shared/page";
@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago, dateTime, pnlClass, price, rupees, signedPct, signedRupees } from "@/lib/format";
+import { ago, dateTime, isFresh, pnlClass, price, rupees, signedPct, signedRupees } from "@/lib/format";
 import { useApi } from "@/lib/live";
 import type { LiveTrading, Mode, TradePlan } from "@/lib/types";
 
@@ -28,7 +28,7 @@ function PlanRow({ p, real }: { p: TradePlan; real?: TradePlan }) {
   return (
     <div className="border-b border-separator px-5 py-3.5 last:border-0">
       <div className="flex flex-wrap items-center gap-2">
-        <b>{p.symbol}</b><Status plan={p} />{p.mode && <Badge variant={p.mode === "paper" ? "primary" : "warn"}>{MODES[p.mode]}</Badge>}
+        <b>{p.symbol}</b><Status plan={p} />{p.mode && <Badge variant={p.mode === "paper" ? "primary" : "warn"}>{MODES[p.mode]}</Badge>}{p.status === "OPEN" && !isFresh(p.last_at) && <Badge variant="warn">OLD PRICE</Badge>}
         <span className="num ml-auto text-[13px]">{p.last === null ? "—" : `₹${price(p.last)}`} <span className="text-xs text-muted-foreground">{p.last_at ? ago(p.last_at) : ""}</span></span>
       </div>
       {p.status === "OPEN" ? (
@@ -63,8 +63,8 @@ function ModeCard({ d }: { d: LiveTrading }) {
   const [typed, setTyped] = useState("");
   const about: Record<Mode, string> = {
     paper: "Pretend money, live prices. No order is sent to the broker.",
-    semi: "The paper trade runs, and you get an alert at entry. Press Confirm to place the same trade in FYERS too. Stops and exits are automatic.",
-    live: "Every paper trade is also placed in FYERS automatically, in the same quantity. Only after 30 days of paper results.",
+    semi: "The paper trade runs, and you get an alert at entry. Press Confirm to place the same trade in FYERS too. Stops and exits are automatic. Only strategies that earned money on past prices; one share may go as a test.",
+    live: "Every paper trade is also placed in FYERS automatically, in the same quantity. Only after 30 days of paper results that made money, and only strategies that earned money on past prices.",
   };
   return (
     <Card>
@@ -94,32 +94,32 @@ function ModeCard({ d }: { d: LiveTrading }) {
 export default function MonitorPage() {
   const { data: d, error, isLoading } = useApi<LiveTrading>("/trade/live", { refreshInterval: 3_000 });
   const { act, busy } = useAct();
-  const [stopping, setStopping] = useState(false);
   const group = (...s: TradePlan["status"][]) => d?.plans.filter((p) => s.includes(p.status)) ?? [];
   const groups: [string, TradePlan[]][] = [["Open", group("OPEN")], ["Triggered", group("TRIGGERED", "ORDER_PLACED")], ["Waiting", group("APPROVED", "ARMED")], ["Finished today", group("CLOSED", "SKIPPED", "EXPIRED", "FAILED", "CANCELLED")]];
+  const trader = error ? "Unknown" : !d?.trader.up ? "Stopped" : d.trader.trouble ? "Problem" : "Running";
   return (
     <>
       <PageHeader
         title="Live Monitor"
         description="Today's plans, live prices and P&L. Updates every 3 seconds."
-        actions={d && (d.stopped
-          ? <Button size="sm" variant="outline" disabled={busy} onClick={() => act("New trades resumed", "/trade/resume")}><Play /> Resume trading</Button>
-          : <Button size="sm" variant="destructive" disabled={busy} onClick={() => setStopping(true)}><OctagonX /> STOP EVERYTHING</Button>)}
+        actions={d?.stopped && <Button size="sm" variant="outline" disabled={busy} onClick={() => act("New trades resumed", "/trade/resume")}><Play /> Resume trading</Button>}
       />
       <LoadError error={error} />
       {isLoading && !d && <Loading rows={6} />}
       {d && (
         <>
+          {error && <Notice tone="loss"><b>These figures are not live.</b> The dashboard cannot reach the backend: this is the last it heard. Check open positions in FYERS.</Notice>}
           {d.stopped && <Notice tone="loss"><b>Everything is stopped.</b> No new trade will be made until you resume. Stops on open positions stay in place.</Notice>}
           {d.limit_hit && <Notice tone="loss"><b>The daily loss limit has been reached.</b> No more trades today.</Notice>}
           {!d.trader.up && <Notice tone="warn"><b>The trader is not running</b>{d.trader.at ? ` (last seen ${ago(d.trader.at)})` : ""}. Until it runs, there will be no triggers or exits. Start it with: make dev-trader.</Notice>}
           {d.trader.up && d.trader.trouble && <Notice tone="loss"><b>Problem:</b> {d.trader.trouble}. Check your open positions in FYERS yourself.</Notice>}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Stat label="Today's P&L" value={signedRupees(d.pnl)} valueClass={pnlClass(d.pnl)} hint={MODES[d.mode]} /><Stat label="Daily loss limit" value={rupees(d.limit)} hint={d.pnl < 0 ? `${Math.round((100 * -d.pnl) / d.limit)}% used` : "0% used"} />
-            <Stat label="Open positions" value={`${d.open} / ${d.most}`} /><Stat label="Trader" value={d.trader.up ? "Running" : "Stopped"} valueClass={d.trader.up ? "text-profit" : "text-loss"} />
+            <Stat label="Open positions" value={`${d.open} / ${d.most}`} /><Stat label="Trader" value={trader} valueClass={trader === "Running" ? "text-profit" : "text-loss"} />
+            <Stat label="FYERS" value={error ? "Unknown" : d.connected ? "Logged in" : "Not logged in"} valueClass={d.connected && !error ? "text-profit" : "text-warn"} hint={d.connected ? "until 06:30" : "no live prices without it"} />
           </div>
           {!d.plans.length && <Card><Empty title="No plans today">Plans you approve on the Trade Plan page appear here.</Empty></Card>}
-          {groups.filter(([, rows]) => rows.length).map(([title, rows]) => <div key={title} className="space-y-2"><SectionLabel title={title} live={title === "Open"} /><Card><CardContent className="p-0">{rows.map((p) => <PlanRow key={p.id} p={p} real={d.plans.find((x) => x.paper_id === p.id)} />)}</CardContent></Card></div>)}
+          {groups.filter(([, rows]) => rows.length).map(([title, rows]) => <div key={title} className="space-y-2"><SectionLabel title={title} live={title === "Open" && !error && rows.some((p) => isFresh(p.last_at))} /><Card><CardContent className="p-0">{rows.map((p) => <PlanRow key={p.id} p={p} real={d.plans.find((x) => x.paper_id === p.id)} />)}</CardContent></Card></div>)}
           <ModeCard d={d} />
           {d.orders.length > 0 && (
             <Card><CardHeader><CardTitle>Orders, last 24 hours</CardTitle></CardHeader><CardContent className="p-0"><Table>
@@ -132,15 +132,6 @@ export default function MonitorPage() {
           </CardContent></Card>
         </>
       )}
-      <Dialog open={stopping} onOpenChange={setStopping}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Stop everything?</DialogTitle><DialogDescription>New trades stop immediately. What should happen to open positions?</DialogDescription></DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={async () => { if (await act("New trades stopped", "/trade/stop", { close_all: false })) setStopping(false); }}>Stop new trades only</Button>
-            <Button variant="destructive" disabled={busy} onClick={async () => { if (await act("Everything stopped, positions are being sold", "/trade/stop", { close_all: true })) setStopping(false); }}>Stop and sell everything</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

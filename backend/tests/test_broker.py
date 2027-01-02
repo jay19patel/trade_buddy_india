@@ -164,7 +164,15 @@ def test_an_ended_login_is_forgotten_and_too_many_requests_stop_the_asking(serve
     server.answers["/funds"] = {"http": 429, "s": "error", "code": -429, "message": "request limit reached"}
     assert "too many" in account.refresh()
     asked = len(server.asked)
+    until = kv_get("broker:pause")
     assert "fewer requests" in account.refresh() and len(server.asked) == asked  # nothing was sent
+    assert kv_get("broker:pause") == until  # and being told so does not make the wait longer
+    with pytest.raises(BrokerError, match="fewer requests"):
+        account.client(urgent=True)
+    kv_set("broker:pause", until - account.URGENT_PAUSE)
+    account.client(urgent=True)  # the trader goes on after a minute
+    with pytest.raises(BrokerError, match="fewer requests"):
+        account.client()
     kv_set("broker:pause", None)
     server.answers["/funds"] = {"http": 401, "s": "error", "code": -8, "message": "Your token has expired"}
     assert "did not accept" in account.refresh()

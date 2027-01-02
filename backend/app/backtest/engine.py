@@ -111,11 +111,13 @@ def run(progress: Callable[[str], None] = lambda _: None) -> str:
 
 def _sum_up(trades: Sequence[BacktestTrade], intraday: bool, stake: float) -> dict[str, Any]:
     """In multiples of what was risked (R), so one stock's trades compare with another's."""
-    rs = [(t.exit - t.entry) / (t.entry - t.stop) for t in trades if t.entry > t.stop]
-    won, lost = [r for r in rs if r > 0], [r for r in rs if r <= 0]
+    trades = [t for t in trades if t.entry > t.stop]
+    rs = [(t.exit - t.entry) / (t.entry - t.stop) for t in trades]
+    net = [100 * (t.exit - t.entry) / t.entry - 100 * costs.round_trip(t.entry, t.exit, stake / t.entry, intraday) / stake for t in trades]
+    # Won is what made money after costs, as the journal counts it.
+    won, lost = [r for r, n in zip(rs, net, strict=True) if n > 0], [r for r, n in zip(rs, net, strict=True) if n <= 0]
     if not rs:
         return {"trades": 0, "win_rate": None, "avg_win_r": None, "avg_loss_r": None, "net_pct": None}
-    net = [100 * (t.exit - t.entry) / t.entry - 100 * costs.round_trip(t.entry, t.exit, stake / t.entry, intraday) / stake for t in trades]
     return {
         "trades": len(rs), "win_rate": round(100 * len(won) / len(rs), 1), "avg_win_r": statistics.mean(won) if won else 0.0,
         "avg_loss_r": -statistics.mean(lost) if lost else 0.0, "net_pct": round(statistics.mean(net), 2),

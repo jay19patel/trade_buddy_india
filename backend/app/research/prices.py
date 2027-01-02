@@ -48,6 +48,14 @@ def stated_factor(subject: str) -> float:
     return 1.0
 
 
+def actions_since(symbol: str, after: date, until: date) -> list[str]:
+    """What changed the share itself on the days after `after`, up to `until`, in NSE's words."""
+    with session() as s:
+        found = s.exec(select(CorporateAction.subject).where(
+            CorporateAction.symbol == symbol, CorporateAction.ex_date > after, CorporateAction.ex_date <= until).order_by(col(CorporateAction.ex_date))).all()
+    return [x for x in found if ADJUSTING.search(x)]
+
+
 def adjust(rows: list[EquityDay], actions: dict[date, list[str]]) -> list[Bar]:
     """One security's rows, oldest first, with every price before an ex-date restated to today's share."""
     factors = [1.0] * len(rows)  # applies to every row BEFORE this one
